@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="./public/icon.png" alt="TriAge Logo" width="120" />
-
 # 🚀 TriAge - Autonomous Quality Engineering
 
 **Bridging the gap between Testing and SRE with Agentic AI**
@@ -94,6 +92,7 @@ graph TD
 
 - **Model Context Protocol (MCP):** Connects AI directly to GitHub, Playwright, Prometheus, and Slack via standardized bridges ("USB-C for AI").
 - **Language Agnostic Fixing:** Tests are executed via Playwright's accessibility tree, but fixes are generated in the application's native language.
+- **GitAgent Autonomous Remediation Framework:** Integrated **GitAgent** within the Healer node for isolated, sandboxed code debugging. It streams logs asynchronously via WebSockets to the Next.js UI, offering an interactive human-in-the-loop approval gate for all patches before deployment.
 - **Self-Healing Observability Loop:** If a deployment spikes error rates, TriAge correlates traces, finds the offending commit, and creates a fix PR automatically!
 
 ---
@@ -235,5 +234,5 @@ Why choose TriAge over existing tools? Existing solutions address testing **OR**
 ---
 
 <div align="center">
-Made with ❤️ by the TriAge Team.
+Made by Amrit Mohan
 </div>
