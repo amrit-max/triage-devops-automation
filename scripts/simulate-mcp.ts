@@ -474,3 +474,4 @@ runSimulation().catch((err) => {
   console.error("Simulation crashed:", err);
   process.exit(1);
 });
+

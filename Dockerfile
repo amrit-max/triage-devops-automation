@@ -40,3 +40,4 @@ EXPOSE 7860
 
 # Command to run both the FastAPI server and Next.js frontend
 CMD ["/app/start.sh"]
+

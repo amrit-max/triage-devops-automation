@@ -21,3 +21,4 @@ cd /app
 export PORT=7860
 export AI_ENGINE_URL=http://127.0.0.1:5000
 npm start
+
