@@ -1,7 +1,7 @@
 """
 FastAPI server for SentinelQA AI Engine.
 
-Exposes HTTP endpoints that call the LangGraph pipeline.
+Exposes the Architect and Healer nodes as HTTP endpoints.
 """
 
 import os
@@ -12,8 +12,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from sentinel.graph import build_phase1_graph
-from sentinel.state import SentinelState
+from graph.state import SentinelState
+from llm.client import get_provider, get_provider_key
+from nodes.architect import architect_node
+from nodes.healer import healer_node
 
 load_dotenv()
 
@@ -22,9 +24,6 @@ app = FastAPI(
     version="1.0.0",
     description="LangGraph-powered test generation and analysis service",
 )
-
-# Compile the graph once at startup — reused for every request
-_phase1_graph = build_phase1_graph()
 
 # ── Request/Response Models ─────────────────────────────────────────────────
 
@@ -40,7 +39,7 @@ class GenerateTestPlanRequest(BaseModel):
 
 class GenerateTestPlanResponse(BaseModel):
     test_plan: str
-    provider: str  # "mock" | "openai" | "anthropic" | "gemini"
+    provider: str
 
 
 class AnalyzeFailureRequest(BaseModel):
@@ -61,22 +60,24 @@ class AnalyzeFailureResponse(BaseModel):
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    provider = os.getenv("LLM_PROVIDER", "openai")
-    has_openai_key = bool(os.getenv("OPENAI_API_KEY", "").strip())
-    has_anthropic_key = bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
-    has_gemini_key = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    try:
+        provider = get_provider()
+        llm_available = bool(get_provider_key(provider))
+    except ValueError:
+        provider = os.getenv("LLM_PROVIDER", "")
+        llm_available = False
 
     return {
         "status": "healthy",
         "service": "sentinelqa-ai-engine",
         "version": "1.0.0",
         "llm_provider": provider,
-        "llm_available": has_openai_key or has_anthropic_key or has_gemini_key,
+        "llm_available": llm_available,
     }
 
 
 @app.post("/generate-test-plan", response_model=GenerateTestPlanResponse)
-async def generate_test_plan(request: GenerateTestPlanRequest):
+def generate_test_plan(request: GenerateTestPlanRequest):
     """
     Generate a test plan using the Architect agent.
     
@@ -84,8 +85,6 @@ async def generate_test_plan(request: GenerateTestPlanRequest):
     Falls back to mock mode if no LLM API key is configured.
     """
     try:
-        graph = _phase1_graph
-
         # Build state from request
         initial_state: SentinelState = {
             "trigger_type": "api",
@@ -97,41 +96,29 @@ async def generate_test_plan(request: GenerateTestPlanRequest):
             "target_url": request.target_url,
         }
 
-        # Run graph (Architect + Mock Scripter)
-        result = graph.invoke(initial_state)
+        result = architect_node(initial_state)
 
         test_plan = result.get("test_plan", "")
         if not test_plan:
             raise HTTPException(
-                status_code=500, detail="Graph execution succeeded but no test_plan in state"
+                status_code=500, detail="Architect returned an empty test plan"
             )
-
-        # Detect if we used mock or real LLM
-        provider = os.getenv("LLM_PROVIDER", "openai")
-        has_key = bool(
-            os.getenv("OPENAI_API_KEY", "").strip()
-            or os.getenv("ANTHROPIC_API_KEY", "").strip()
-            or os.getenv("GEMINI_API_KEY", "").strip()
-        )
-        provider_used = provider if has_key else "mock"
 
         return GenerateTestPlanResponse(
             test_plan=test_plan,
-            provider=provider_used,
+            provider=result["test_plan_provider"],
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Graph execution failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Test-plan generation failed: {e}")
 
 
 @app.post("/analyze-failure", response_model=AnalyzeFailureResponse)
-async def analyze_failure(request: AnalyzeFailureRequest):
+def analyze_failure(request: AnalyzeFailureRequest):
     """
     Analyze test failures and propose fixes (Healer agent).
     """
     try:
-        from nodes.healer import healer_node
-
         state: SentinelState = {
             "test_results": request.test_results,
             "code_context": request.code_context,

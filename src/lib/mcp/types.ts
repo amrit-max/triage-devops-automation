@@ -133,6 +133,7 @@ export interface MCPToolResponse {
 // ── MCP Server Config ───────────────────────────────────────────────────────
 
 export interface MCPServerConfig {
+  allowedOrigin?: string;
   /** Run browser in headless mode */
   headless: boolean;
   /** Browser to use */

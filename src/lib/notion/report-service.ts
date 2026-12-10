@@ -52,7 +52,7 @@ export type NotionStatus =
 export interface DebugReportInput {
   /** Page title shown in Notion — e.g. "Login Failure Fix" */
   title: string;
-  /** Repo name — e.g. "Hack-karo" */
+  /** Repo name — e.g. "example-web-app" */
   repo: string;
   /** Which agent generated this report */
   agent: NotionAgent;

@@ -9,7 +9,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_openai import ChatOpenAI
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-Provider = Literal["openai", "anthropic", "gemini"]
+Provider = Literal["openai", "anthropic", "gemini", "groq"]
 
 # Ensure .env is loaded even when modules are invoked directly (e.g. python -c ...)
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -17,9 +17,13 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 def get_provider() -> Provider:
     provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
-    if provider not in {"openai", "anthropic", "gemini"}:
-        raise ValueError(f"Unsupported LLM_PROVIDER '{provider}'. Use 'openai', 'anthropic', or 'gemini'.")
+    if provider not in {"openai", "anthropic", "gemini", "groq"}:
+        raise ValueError(f"Unsupported LLM_PROVIDER '{provider}'. Use 'openai', 'anthropic', 'gemini', or 'groq'.")
     return provider  # type: ignore[return-value]
+
+
+def get_provider_key(provider: Provider) -> str:
+    return os.getenv(f"{provider.upper()}_API_KEY", "").strip()
 
 
 def is_real_only_mode() -> bool:
@@ -29,6 +33,17 @@ def is_real_only_mode() -> bool:
 
 def get_architect_llm() -> Optional[object]:
     provider = get_provider()
+
+    if provider == "groq":
+        api_key = get_provider_key(provider)
+        if not api_key:
+            return None
+        return ChatOpenAI(
+            base_url="https://api.groq.com/openai/v1",
+            api_key=api_key,
+            model=os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b",
+            temperature=0,
+        )
 
     if provider == "openai":
         api_key = os.getenv("OPENAI_API_KEY", "").strip()

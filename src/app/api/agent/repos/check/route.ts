@@ -15,8 +15,8 @@ import { notifyAgentTriggered } from "@/lib/notifications/slack";
  *
  * Body:
  * {
- *   "owner": "Arpit529Srivastava",
- *   "repo": "Hack-karo"
+ *   "owner": "example-org",
+ *   "repo": "example-web-app"
  * }
  *
  * Response: repo check results including commits, changed files, and code context

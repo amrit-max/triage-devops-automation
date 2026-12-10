@@ -6,16 +6,17 @@
 // Uses MongoDB so sessions survive server restarts.
 // ============================================================================
 
-import { Collection, Db } from "mongodb";
-import clientPromise from "../mongodb";
+import type { Collection } from "mongodb";
+import getMongoClient from "../mongodb";
 import { TestSession, TestPlanInput, TestRunOutput, SessionStatus } from "./types";
 
 // ── Extended session fields for agent integration ───────────────────────────
 
 export interface PersistedSession extends TestSession {
+  userId?: string;
   /** Per-agent status tracking */
   agents?: Record<string, { status: string; updated_at: string }>;
-  /** LangGraph checkpoint data (for Aaskar's AI engine) */
+  /** LangGraph checkpoint data */
   checkpoint_data?: unknown;
   /** Courier result (PR or Issue URL) */
   courier_result?: { type: "pr" | "issue"; url?: string; number?: number };
@@ -30,35 +31,40 @@ export class SessionManager {
 
   private async getCollection(): Promise<Collection<PersistedSession>> {
     if (!this.collectionPromise) {
-      this.collectionPromise = clientPromise.then(async (client) => {
-        const db: Db = client.db();
-        const col = db.collection<PersistedSession>("sessions");
-
-        // Ensure indexes exist (idempotent)
-        await col.createIndex({ id: 1 }, { unique: true });
-        await col.createIndex({ status: 1 });
-        // TTL index must use a BSON Date field — ISO strings are not evaluated
-        await col.createIndex(
-          { created_at_date: 1 },
-          { expireAfterSeconds: 7 * 24 * 60 * 60 } // TTL: 7 days
-        );
-
-        return col;
+      this.collectionPromise = this.initializeCollection().catch((error) => {
+        this.collectionPromise = null;
+        throw error;
       });
     }
     return this.collectionPromise;
   }
 
+  private async initializeCollection(): Promise<Collection<PersistedSession>> {
+    const col = getMongoClient().db().collection<PersistedSession>("sessions");
+
+    // Ensure indexes exist (idempotent)
+    await col.createIndex({ id: 1 }, { unique: true });
+    await col.createIndex({ status: 1 });
+    // TTL index must use a BSON Date field — ISO strings are not evaluated
+    await col.createIndex(
+      { created_at_date: 1 },
+      { expireAfterSeconds: 7 * 24 * 60 * 60 } // TTL: 7 days
+    );
+
+    return col;
+  }
+
   /**
    * Create a new test session from a test plan input.
    */
-  async createSession(input: TestPlanInput): Promise<PersistedSession> {
+  async createSession(input: TestPlanInput, userId?: string): Promise<PersistedSession> {
     const col = await this.getCollection();
     const now = new Date();
     const session: PersistedSession = {
       id: input.session_id,
       status: "pending",
       input,
+      ...(userId ? { userId } : {}),
       created_at: now.toISOString(),
       created_at_date: now,
     };
@@ -156,9 +162,9 @@ export class SessionManager {
   /**
    * List all sessions, optionally filtered by status.
    */
-  async listSessions(statusFilter?: SessionStatus): Promise<PersistedSession[]> {
+  async listSessions(statusFilter?: SessionStatus, userId?: string): Promise<PersistedSession[]> {
     const col = await this.getCollection();
-    const filter = statusFilter ? { status: statusFilter } : {};
+    const filter = { ...(statusFilter ? { status: statusFilter } : {}), ...(userId ? { userId } : {}) };
     return col
       .find(filter, { projection: { _id: 0 } })
       .sort({ created_at: -1 })

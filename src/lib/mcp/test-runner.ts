@@ -195,7 +195,7 @@ function parseStepDescription(
 export class TestRunner {
     private client: PlaywrightMCPClient;
 
-    constructor(client: PlaywrightMCPClient) {
+    constructor(client: PlaywrightMCPClient, private readonly restrictNavigation = false) {
         this.client = client;
     }
 
@@ -314,11 +314,14 @@ export class TestRunner {
             }
 
             switch (step.action) {
-                case "navigate":
-                    response = await this.client.navigate(
-                        this.resolveNavigationUrl(step.value!, targetUrl)
-                    );
+                case "navigate": {
+                    const url = this.resolveNavigationUrl(step.value!, targetUrl);
+                    if (this.restrictNavigation && new URL(url).origin !== new URL(targetUrl).origin) {
+                        throw new Error("The test plan attempted to leave the approved target origin.");
+                    }
+                    response = await this.client.navigate(url);
                     break;
+                }
 
                 case "click":
                     response = await this.client.click(step.target!, ref);

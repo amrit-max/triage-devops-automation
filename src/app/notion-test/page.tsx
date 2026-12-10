@@ -358,7 +358,7 @@ export default function NotionTestPage() {
   -H "Content-Type: application/json" \\
   -d '{
     "title": "Login Failure Fix",
-    "repo": "Hack-karo",
+    "repo": "example-web-app",
     "agent": "healer",
     "event": "Fix Generated",
     "confidence": 0.91,

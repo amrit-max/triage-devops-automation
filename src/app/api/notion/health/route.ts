@@ -70,7 +70,7 @@ export async function GET() {
     name: "Token Configuration",
     status: "pass",
     durationMs: 0,
-    detail: `Token starts with: ${process.env.NOTION_TOKEN.slice(0, 10)}...`,
+    detail: "Notion token is configured",
   });
 
   // ── 2. Database ID check ────────────────────────────────────────────────────
@@ -251,7 +251,7 @@ export async function POST(request: NextRequest) {
   const scenarios: Record<string, Parameters<typeof createDebugReport>[0]> = {
     test: {
       title: "🧪 [TEST] Visual Verification — SentinelQA",
-      repo: "Hack-karo",
+      repo: "example-web-app",
       agent: "pipeline",
       event: "Pipeline Start",
       status: "In Progress",
@@ -264,7 +264,7 @@ export async function POST(request: NextRequest) {
     },
     failure: {
       title: "❌ [TEST] Sample Test Failure Report",
-      repo: "Hack-karo",
+      repo: "example-web-app",
       agent: "watchdog",
       event: "Test Failure",
       status: "Failed",
@@ -291,7 +291,7 @@ PASS  Navigation links are present`,
     },
     fix: {
       title: "🔧 [TEST] Sample Healer Fix Report",
-      repo: "Hack-karo",
+      repo: "example-web-app",
       agent: "healer",
       event: "Fix Generated",
       status: "Fixed",
@@ -305,17 +305,17 @@ PASS  Navigation links are present`,
 +   return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 + }`,
       confidence: 0.93,
-      pr: "https://github.com/Arpit529Srivastava/Hack-karo/pull/1",
+      pr: "https://github.com/example-org/example-web-app/pull/1",
     },
     complete: {
       title: "✅ [TEST] Sample Pipeline Complete Report",
-      repo: "Hack-karo",
+      repo: "example-web-app",
       agent: "pipeline",
       event: "Pipeline Complete",
       status: "Fixed",
       sessionId: `test_${Date.now()}`,
       confidence: 0.96,
-      pr: "https://github.com/Arpit529Srivastava/Hack-karo/pull/1",
+      pr: "https://github.com/example-org/example-web-app/pull/1",
       context: JSON.stringify({
         passed: 8,
         total: 9,

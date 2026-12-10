@@ -4,13 +4,13 @@ import GithubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import GitLabProvider from "next-auth/providers/gitlab";
 import { MongoDBAdapter } from "@auth/mongodb-adapter";
-import clientPromise from "@/lib/mongodb";
+import getMongoClient from "@/lib/mongodb";
 import { verifyCredentials } from "@/lib/controllers/auth.controller";
 
 export const authOptions: NextAuthOptions = {
   // MongoDB stores users + OAuth accounts; JWT is used for sessions
   // (CredentialsProvider requires JWT strategy — it cannot use DB sessions)
-  adapter: MongoDBAdapter(clientPromise) as NextAuthOptions["adapter"],
+  adapter: MongoDBAdapter(getMongoClient) as NextAuthOptions["adapter"],
 
   session: {
     strategy: "jwt",

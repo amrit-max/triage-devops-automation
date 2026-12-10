@@ -63,6 +63,9 @@ type Tab =
   | "rca"
   | "prs"
   | "settings";
+type ConnectedRepository = { id: number; installationId: number; name: string; branch: string; targetUrl: string | null };
+type GitHubConnection = { enabled: boolean; connected?: boolean; installUrl?: string; repositories?: ConnectedRepository[]; error?: string };
+
 type PipelineStage =
   | "idle"
   | "architect"
@@ -71,7 +74,8 @@ type PipelineStage =
   | "healer"
   | "courier_pr"
   | "courier_issue"
-  | "complete";
+  | "complete"
+  | "failed";
 
 interface TerminalLine {
   text: string;
@@ -95,7 +99,6 @@ const AGENTS = [
     id: "architect",
     name: "THE ARCHITECT",
     role: "Planner",
-    owner: "Chandan",
     icon: <Brain className="w-5 h-5" />,
     color: "#A855F7",
     ring: "ring-purple-500/40",
@@ -115,7 +118,6 @@ const AGENTS = [
     id: "scripter",
     name: "THE SCRIPTER",
     role: "Playwright MCP",
-    owner: "Ayush & Amrit",
     icon: <Zap className="w-5 h-5" />,
     color: "#22D3EE",
     ring: "ring-cyan-500/40",
@@ -135,7 +137,6 @@ const AGENTS = [
     id: "watchdog",
     name: "THE WATCHDOG",
     role: "SRE Monitor",
-    owner: "Varun",
     icon: <Eye className="w-5 h-5" />,
     color: "#F59E0B",
     ring: "ring-amber-500/40",
@@ -155,7 +156,6 @@ const AGENTS = [
     id: "healer",
     name: "THE HEALER",
     role: "Debugger",
-    owner: "Chandan and Ayush",
     icon: <Wrench className="w-5 h-5" />,
     color: "#10B981",
     ring: "ring-emerald-500/40",
@@ -175,7 +175,6 @@ const AGENTS = [
     id: "courier",
     name: "THE COURIER",
     role: "Notifications",
-    owner: "Amrit",
     icon: <Send className="w-5 h-5" />,
     color: "#3B82F6",
     ring: "ring-blue-500/40",
@@ -236,12 +235,14 @@ function Sidebar({
   session,
   sidebarOpen,
   setSidebarOpen,
+  githubAppEnabled,
 }: {
   activeTab: Tab;
   setTab: (t: Tab) => void;
   session: ReturnType<typeof useSession>["data"];
   sidebarOpen: boolean;
   setSidebarOpen: (v: boolean) => void;
+  githubAppEnabled: boolean;
 }) {
   const user = session?.user as
     | { name?: string; email?: string; image?: string }
@@ -303,7 +304,7 @@ function Sidebar({
           <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/50 px-3 pt-2 pb-1">
             Monitor
           </p>
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter(({ id }) => !githubAppEnabled || (id !== "rca" && id !== "prs")).map((item) => {
             const active = activeTab === item.id;
             return (
               <button
@@ -343,6 +344,7 @@ function Sidebar({
             <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/50 px-3 pb-1">
               System
             </p>
+            {!githubAppEnabled && <>
             <Link
               href="/mcp-test"
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:text-cyan-400 hover:bg-cyan-500/10 transition-all"
@@ -357,6 +359,7 @@ function Sidebar({
               <FileText className="w-4 h-4" />
               Notion Test
             </Link>
+            </>}
             <button 
               onClick={() => { setTab("settings"); setSidebarOpen(false); }}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
@@ -528,7 +531,7 @@ function AgentMiniCard({
         {agent.name}
       </p>
       <p className="text-[10px] text-muted-foreground mb-2">
-        {agent.role} · {agent.owner}
+        {agent.role}
       </p>
       <p className="text-xs text-foreground/70 leading-relaxed line-clamp-2">
         {task || "Waiting for instructions…"}
@@ -558,12 +561,10 @@ function PipelineFlowViz({
     id,
     label,
     role,
-    sublabel,
   }: {
     id: string;
     label: string;
     role: string;
-    sublabel?: string;
   }) => {
     const agent = AGENTS.find((a) => a.id === id);
     const s = agentStatuses[id] ?? "idle";
@@ -580,7 +581,6 @@ function PipelineFlowViz({
         </div>
         <p className="text-[11px] font-bold tracking-wide">{label}</p>
         <p className="text-[9px] opacity-60 mt-0.5">{role}</p>
-        {sublabel && <p className="text-[9px] opacity-50 mt-0.5">{sublabel}</p>}
         <div className="mt-1.5">
           <StatusBadge status={s} />
         </div>
@@ -641,14 +641,12 @@ function PipelineFlowViz({
           id="architect"
           label="THE ARCHITECT"
           role="Planner"
-          sublabel="Aaskar"
         />
         <Arrow />
         <FlowNode
           id="scripter"
           label="THE SCRIPTER"
           role="Playwright MCP"
-          sublabel="Harsh & Himanshu"
         />
         <Arrow />
         <Decision label="Tests Pass?" />
@@ -679,7 +677,6 @@ function PipelineFlowViz({
               id="watchdog"
               label="THE WATCHDOG"
               role="SRE Monitor"
-              sublabel="Arpit"
             />
             <div className="flex justify-center">
               <Arrow vertical />
@@ -688,7 +685,6 @@ function PipelineFlowViz({
               id="healer"
               label="THE HEALER"
               role="Debugger"
-              sublabel="Aaskar"
             />
             <div className="flex justify-center">
               <Arrow vertical />
@@ -829,22 +825,22 @@ function OverviewTab({
   return (
     <div className="space-y-6">
       {/* Config Panel */}
-      {config && (
+      {config && !("githubAppEnabled" in config) && (
         <div className="glass rounded-xl p-4 border border-border/40 flex flex-wrap gap-6 items-center text-sm">
           <div className="flex items-center gap-2">
             <Github className="w-4 h-4 text-primary" />
             <span className="text-muted-foreground">Target Repo:</span>
-            <span className="font-mono font-bold text-foreground">{config.owner}/{config.repo}</span>
+            <span className="font-mono font-bold text-foreground">{config.owner && config.repo ? `${config.owner}/${config.repo}` : "Not set"}</span>
           </div>
           <div className="flex items-center gap-2">
             <ExternalLink className="w-4 h-4 text-emerald-400" />
             <span className="text-muted-foreground">Target URL:</span>
-            <span className="font-mono font-bold text-emerald-400">{config.targetUrl}</span>
+            <span className="font-mono font-bold text-emerald-400">{config.targetUrl || "Not set"}</span>
           </div>
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-purple-400" />
             <span className="text-muted-foreground">AI Engine:</span>
-            <span className="font-mono font-bold text-purple-400">{config.aiEngine}</span>
+            <span className="font-mono font-bold text-purple-400">{config.aiEngine || "Not set"}</span>
           </div>
         </div>
       )}
@@ -874,7 +870,7 @@ function OverviewTab({
         />
         <StatCard
           label="Last Run"
-          value={stage === "idle" ? "Ready" : stage === "complete" ? "Done" : "Running"}
+          value={stage === "idle" ? "Ready" : stage === "complete" ? "Done" : stage === "failed" ? "Failed" : "Running"}
           sub={terminalLines.length > 0 ? `${terminalLines.length} events logged` : "No runs yet"}
           icon={<Zap className="w-4 h-4" />}
           color="#F59E0B"
@@ -996,12 +992,7 @@ function AgentsTab({
             >
               {agent.name}
             </h3>
-            <p className="text-xs text-muted-foreground mb-1">{agent.role}</p>
-            <div
-              className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full ${agent.bg} ${agent.text} mb-3`}
-            >
-              Owner: {agent.owner}
-            </div>
+            <p className="text-xs text-muted-foreground mb-3">{agent.role}</p>
 
             <p className="text-xs text-foreground/60 leading-relaxed mb-4">
               {agent.description}
@@ -1414,7 +1405,7 @@ function PrsTab() {
 
 function SettingsTab() {
   const [config, setConfig] = useState<{
-    owner: string; repo: string; targetUrl: string; aiEngine: string;
+    owner: string; repo: string; targetUrl: string; aiEngine: string; githubConfigured: boolean; githubAppEnabled?: boolean;
   } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -1433,13 +1424,15 @@ function SettingsTab() {
     );
   }
 
+  if (config?.githubAppEnabled) return <p className="text-sm text-muted-foreground">Manage GitHub repository access from Run Pipeline.</p>;
+
   const envItems = [
     {
       label: "GitHub Repository",
-      value: config ? `${config.owner}/${config.repo}` : "Not configured",
+      value: config?.owner && config.repo ? `${config.owner}/${config.repo}` : "Not configured",
       icon: <Github className="w-5 h-5" />,
       color: "text-foreground",
-      status: config?.owner ? "connected" : "missing",
+      status: config?.owner && config.repo ? "connected" : "missing",
     },
     {
       label: "Target URL",
@@ -1453,7 +1446,7 @@ function SettingsTab() {
       value: config?.aiEngine || "Not connected",
       icon: <Brain className="w-5 h-5" />,
       color: "text-purple-400",
-      status: config?.aiEngine && config.aiEngine !== "not connected" ? "connected" : "missing",
+      status: config?.aiEngine ? "connected" : "missing",
     },
     {
       label: "Notion Integration",
@@ -1464,10 +1457,10 @@ function SettingsTab() {
     },
     {
       label: "GitHub PAT",
-      value: "••••••••••",
+      value: config?.githubConfigured ? "••••••••••" : "Not set",
       icon: <Shield className="w-5 h-5" />,
       color: "text-blue-400",
-      status: config?.owner ? "connected" : "missing",
+      status: config?.githubConfigured ? "connected" : "missing",
     },
   ];
 
@@ -1518,7 +1511,7 @@ function SettingsTab() {
               </div>
               <div className="flex-1">
                 <p className="text-xs font-bold text-foreground">{agent.name}</p>
-                <p className="text-[10px] text-muted-foreground">{agent.role} · {agent.owner}</p>
+                <p className="text-[10px] text-muted-foreground">{agent.role}</p>
               </div>
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                 Active
@@ -1610,7 +1603,7 @@ function PipelineTab({
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
-  const { data: session } = useSession();
+  const { data: session, status: authStatus } = useSession();
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -1638,6 +1631,9 @@ export default function DashboardPage() {
 
   // Run pipeline modal state
   const [runModalOpen, setRunModalOpen] = useState(false);
+  const [connection, setConnection] = useState<GitHubConnection | null>(null);
+  const [selectedRepo, setSelectedRepo] = useState("");
+  const repository = connection?.repositories?.find((repo) => `${repo.installationId}:${repo.id}` === selectedRepo);
   const [runConfig, setRunConfig] = useState({ owner: "", repo: "", branch: "main", targetUrl: "" });
 
   const addLines = useCallback((lines: TerminalLine[], offset = 0) => {
@@ -1651,7 +1647,7 @@ export default function DashboardPage() {
     });
   }, []);
 
-  const runPipeline = useCallback(async (config?: { owner: string; repo: string; branch: string; targetUrl: string }) => {
+  const runPipeline = useCallback(async (config?: { owner: string; repo: string; branch: string; targetUrl: string }, connectedRepo?: ConnectedRepository) => {
     if (running) return;
     setRunning(true);
     setTerminalLines([]);
@@ -1672,8 +1668,20 @@ export default function DashboardPage() {
     });
     setStage("architect");
 
+    const failRun = (message: string) => {
+      setTerminalLines((lines) => [...lines, { text: `[ERROR] ${message}`, type: "error", ts: now() }]);
+      setAgentStatuses((statuses) => Object.fromEntries(
+        Object.entries(statuses).map(([agent, status]) => [agent, status === "running" ? "error" : status]),
+      ));
+      setStage("failed");
+    };
+
     try {
-      const bodyParams = config ? {
+      const bodyParams = connectedRepo ? {
+        installation_id: connectedRepo.installationId,
+        repository_id: connectedRepo.id,
+        branch: config?.branch,
+      } : config ? {
         owner: config.owner,
         repo: config.repo,
         branch: config.branch,
@@ -1685,6 +1693,7 @@ export default function DashboardPage() {
         body: JSON.stringify(bodyParams),
       });
 
+      if (!res.ok) throw new Error(`Pipeline request failed (HTTP ${res.status})`);
       if (!res.body) throw new Error("No response body");
 
       const reader = res.body.getReader();
@@ -1706,12 +1715,17 @@ export default function DashboardPage() {
               const eventName = eventMatch[1];
               const data = JSON.parse(eventMatch[2]);
               
+              if (eventName === "error") {
+                failRun(data.error || "Pipeline failed.");
+                return;
+              }
+
               const mapAgent = (n: string) => (n === "playwright" || n === "test-writer" ? "scripter" : n);
 
               if (eventName === "agent.started" || eventName === "agent.completed") {
                 const agentKey = mapAgent(data.agent_name);
                 
-                setAgentStatuses((p) => ({ ...p, [agentKey]: data.status === "started" ? "running" : "success" }));
+                setAgentStatuses((p) => ({ ...p, [agentKey]: data.status === "started" ? "running" : data.status === "error" ? "error" : "success" }));
                 setAgentTasks((p) => ({ ...p, [agentKey]: data.message || (data.status === "started" ? "Running..." : "Completed") }));
                 
                 if (data.status === "started") {
@@ -1726,7 +1740,7 @@ export default function DashboardPage() {
               if (eventName === "session.status_changed") {
                 // If the entire session finishes
                 if (data.status === "completed" || data.status === "failed") {
-                    setStage("complete");
+                    setStage(data.status === "failed" ? "failed" : "complete");
                 }
               }
 
@@ -1744,23 +1758,36 @@ export default function DashboardPage() {
               }]);
               
               if (eventName === "pipeline.completed") {
-                setStage("complete");
-                setRunning(false);
-              }
-              
-              if (eventName === "error") {
-                setTerminalLines((p) => [...p, { text: `[ERROR] ${data.error}`, type: "error", ts: now() }]);
-                setRunning(false);
+                setStage(data.status === "failed" ? "failed" : "complete");
+                return;
               }
             }
           }
         }
       }
-    } catch (e) {
-      console.error(e);
+      failRun("The pipeline stream ended before reporting a result.");
+    } catch (error) {
+      failRun(error instanceof Error ? error.message : "Pipeline failed.");
+    } finally {
       setRunning(false);
     }
   }, [running]);
+
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    const controller = new AbortController();
+    fetch("/api/github/repositories", { signal: controller.signal })
+      .then((response) => response.json())
+      .then(setConnection)
+      .catch(() => {
+        if (!controller.signal.aborted) setConnection({ enabled: true, error: "Could not load GitHub connection." });
+      });
+    return () => controller.abort();
+  }, [authStatus]);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("github")) setRunModalOpen(true);
+  }, []);
 
   // Fetch default config on mount
   useEffect(() => {
@@ -1768,10 +1795,11 @@ export default function DashboardPage() {
       .then((r) => r.json())
       .then((data) => {
         if (data) {
+          if (data.githubAppEnabled) return;
           setRunConfig({
             owner: data.owner || "",
             repo: data.repo || "",
-            branch: "main",
+            branch: data.branch || "main",
             targetUrl: data.targetUrl || "",
           });
         }
@@ -1796,6 +1824,7 @@ export default function DashboardPage() {
         activeTab={activeTab}
         setTab={setActiveTab}
         session={session}
+        githubAppEnabled={Boolean(connection?.enabled)}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
       />
@@ -1910,12 +1939,42 @@ export default function DashboardPage() {
               <DialogTitle>Run Pipeline</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              {!connection ? <p className="text-sm text-muted-foreground">Loading repository settings…</p> : connection.enabled ? (
+                <>
+                  {connection.error && <p role="alert" className="text-sm text-red-400">{connection.error}</p>}
+                  {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("github") === "failed" && (
+                    <p role="alert" className="text-sm text-red-400">GitHub authorization did not complete. Connect again.</p>
+                  )}
+                  {connection.installUrl && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button asChild variant="outline"><a href={connection.installUrl}>Connect GitHub</a></Button>
+                      <Button asChild variant="ghost"><a href="/api/github/connect">Authorize existing installation</a></Button>
+                    </div>
+                  )}
+                  {connection.connected && (connection.repositories?.length ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="connected-repository">Repository</Label>
+                      <select id="connected-repository" className="h-10 w-full rounded-md border border-input bg-background px-3" value={selectedRepo} onChange={(event) => {
+                        const key = event.target.value;
+                        const selected = connection.repositories?.find((repo) => `${repo.installationId}:${repo.id}` === key);
+                        setSelectedRepo(key);
+                        setRunConfig((current) => ({ ...current, branch: selected?.branch || "main" }));
+                      }}>
+                        <option value="">Select a repository</option>
+                        {connection.repositories.map((repo) => (
+                          <option key={`${repo.installationId}:${repo.id}`} value={`${repo.installationId}:${repo.id}`}>{repo.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : <p className="text-sm text-muted-foreground">Install TriAge on a repository to make it available here.</p>)}
+                </>
+              ) : (<>
               <div className="space-y-2">
                 <Label>Repository Owner</Label>
                 <Input
                   value={runConfig.owner}
                   onChange={(e) => setRunConfig({ ...runConfig, owner: e.target.value })}
-                  placeholder="e.g. ChandanMeher4"
+                  placeholder="Your GitHub username or organization"
                 />
               </div>
               <div className="space-y-2">
@@ -1923,9 +1982,11 @@ export default function DashboardPage() {
                 <Input
                   value={runConfig.repo}
                   onChange={(e) => setRunConfig({ ...runConfig, repo: e.target.value })}
-                  placeholder="e.g. MergeMind"
+                  placeholder="Your repository name"
                 />
               </div>
+              </>)}
+              {(repository || connection?.enabled === false) && <>
               <div className="space-y-2">
                 <Label>Branch</Label>
                 <Input
@@ -1937,20 +1998,23 @@ export default function DashboardPage() {
               <div className="space-y-2">
                 <Label>Target URL</Label>
                 <Input
-                  value={runConfig.targetUrl}
+                  value={connection?.enabled ? repository?.targetUrl || "" : runConfig.targetUrl}
+                  readOnly={Boolean(connection?.enabled)}
                   onChange={(e) => setRunConfig({ ...runConfig, targetUrl: e.target.value })}
-                  placeholder="e.g. https://merge-mind-one.vercel.app/"
+                  placeholder={connection?.enabled ? "Ask your administrator to approve a target URL" : "https://your-app.example"}
                 />
               </div>
+              </>}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setRunModalOpen(false)}>
                 Cancel
               </Button>
               <Button
+                disabled={!connection || (connection.enabled ? !repository?.targetUrl : !runConfig.owner || !runConfig.repo || !runConfig.targetUrl)}
                 onClick={() => {
                   setRunModalOpen(false);
-                  runPipeline(runConfig);
+                  runPipeline(runConfig, repository);
                 }}
               >
                 Run

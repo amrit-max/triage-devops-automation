@@ -16,8 +16,8 @@ import { repoWatcher } from "@/lib/mcp/repo-watcher";
  *
  * Body:
  * {
- *   "owner": "Arpit529Srivastava",
- *   "repo": "Hack-karo",
+ *   "owner": "example-org",
+ *   "repo": "example-web-app",
  *   "branch": "main",           // optional, defaults to "main"
  *   "target_url": "http://localhost:3000"  // deployed app URL to test
  * }
@@ -32,8 +32,8 @@ export async function POST(request: NextRequest) {
                 {
                     error: "Missing required fields: owner, repo, target_url",
                     example: {
-                        owner: "Arpit529Srivastava",
-                        repo: "Hack-karo",
+                        owner: "example-org",
+                        repo: "example-web-app",
                         branch: "main",
                         target_url: "http://localhost:3000",
                     },

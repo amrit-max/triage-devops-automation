@@ -73,7 +73,7 @@ export async function GET() {
         name: "PAT Configuration",
         status: "pass",
         durationMs: 0,
-        detail: `Token starts with: ${process.env.GITHUB_PERSONAL_ACCESS_TOKEN.slice(0, 8)}...`,
+        detail: "GitHub token is configured",
     });
 
     // ── 2. Start MCP server ───────────────────────────────────────────────────
@@ -121,101 +121,110 @@ export async function GET() {
         });
     }
 
-    const owner = process.env.SENTINELQA_DEFAULT_OWNER ?? "Arpit529Srivastava";
-    const repo = process.env.SENTINELQA_DEFAULT_REPO ?? "Hack-karo";
+    const owner = process.env.SENTINELQA_DEFAULT_OWNER?.trim();
+    const repo = process.env.SENTINELQA_DEFAULT_REPO?.trim();
     const branch = process.env.SENTINELQA_DEFAULT_BRANCH ?? "main";
 
-    // ── 4. List recent commits ────────────────────────────────────────────────
-    const commitsStart = now();
-    try {
-        const result = await client.listCommits(owner, repo, { per_page: 5 });
-        if (result.success) {
-            const raw = result.content?.find((c) => c.type === "text")?.text;
-            let parsed: unknown = raw;
-            try { parsed = JSON.parse(raw ?? ""); } catch { /* keep raw */ }
+    if (owner && repo) {
+        // ── 4. List recent commits ────────────────────────────────────────────────
+        const commitsStart = now();
+        try {
+            const result = await client.listCommits(owner, repo, { per_page: 5 });
+            if (result.success) {
+                const raw = result.content?.find((c) => c.type === "text")?.text;
+                let parsed: unknown = raw;
+                try { parsed = JSON.parse(raw ?? ""); } catch { /* keep raw */ }
+                report.checks.push({
+                    name: `list_commits (${owner}/${repo})`,
+                    status: "pass",
+                    durationMs: now() - commitsStart,
+                    detail: "Fetched last 5 commits successfully",
+                    data: parsed,
+                });
+            } else {
+                report.checks.push({
+                    name: `list_commits (${owner}/${repo})`,
+                    status: "fail",
+                    durationMs: now() - commitsStart,
+                    detail: result.error ?? "Unknown error",
+                });
+            }
+        } catch (err) {
             report.checks.push({
                 name: `list_commits (${owner}/${repo})`,
-                status: "pass",
-                durationMs: now() - commitsStart,
-                detail: "Fetched last 5 commits successfully",
-                data: parsed,
-            });
-        } else {
-            report.checks.push({
-                name: `list_commits (${owner}/${repo})`,
                 status: "fail",
                 durationMs: now() - commitsStart,
-                detail: result.error ?? "Unknown error",
+                detail: err instanceof Error ? err.message : String(err),
             });
         }
-    } catch (err) {
-        report.checks.push({
-            name: `list_commits (${owner}/${repo})`,
-            status: "fail",
-            durationMs: now() - commitsStart,
-            detail: err instanceof Error ? err.message : String(err),
-        });
-    }
 
-    // ── 5. Get file contents (README.md) ──────────────────────────────────────
-    const fileStart = now();
-    try {
-        const result = await client.getFileContents(owner, repo, "README.md", branch);
-        if (result.success) {
-            const raw = result.content?.find((c) => c.type === "text")?.text ?? "";
-            report.checks.push({
-                name: `get_file_contents (README.md)`,
-                status: "pass",
-                durationMs: now() - fileStart,
-                detail: `Read ${raw.length} characters from README.md`,
-                data: raw.slice(0, 200) + (raw.length > 200 ? "..." : ""),
-            });
-        } else {
+        // ── 5. Get file contents (README.md) ──────────────────────────────────────
+        const fileStart = now();
+        try {
+            const result = await client.getFileContents(owner, repo, "README.md", branch);
+            if (result.success) {
+                const raw = result.content?.find((c) => c.type === "text")?.text ?? "";
+                report.checks.push({
+                    name: `get_file_contents (README.md)`,
+                    status: "pass",
+                    durationMs: now() - fileStart,
+                    detail: `Read ${raw.length} characters from README.md`,
+                    data: raw.slice(0, 200) + (raw.length > 200 ? "..." : ""),
+                });
+            } else {
+                report.checks.push({
+                    name: `get_file_contents (README.md)`,
+                    status: "fail",
+                    durationMs: now() - fileStart,
+                    detail: result.error ?? "Unknown error",
+                });
+            }
+        } catch (err) {
             report.checks.push({
                 name: `get_file_contents (README.md)`,
                 status: "fail",
                 durationMs: now() - fileStart,
-                detail: result.error ?? "Unknown error",
+                detail: err instanceof Error ? err.message : String(err),
             });
         }
-    } catch (err) {
-        report.checks.push({
-            name: `get_file_contents (README.md)`,
-            status: "fail",
-            durationMs: now() - fileStart,
-            detail: err instanceof Error ? err.message : String(err),
-        });
-    }
 
-    // ── 6. List open PRs ──────────────────────────────────────────────────────
-    const prsStart = now();
-    try {
-        const result = await client.listPullRequests(owner, repo, "open");
-        if (result.success) {
-            const raw = result.content?.find((c) => c.type === "text")?.text;
-            let parsed: unknown = raw;
-            try { parsed = JSON.parse(raw ?? ""); } catch { /* keep raw */ }
-            report.checks.push({
-                name: `list_pull_requests (open)`,
-                status: "pass",
-                durationMs: now() - prsStart,
-                detail: "Pull requests fetched successfully",
-                data: parsed,
-            });
-        } else {
+        // ── 6. List open PRs ──────────────────────────────────────────────────────
+        const prsStart = now();
+        try {
+            const result = await client.listPullRequests(owner, repo, "open");
+            if (result.success) {
+                const raw = result.content?.find((c) => c.type === "text")?.text;
+                let parsed: unknown = raw;
+                try { parsed = JSON.parse(raw ?? ""); } catch { /* keep raw */ }
+                report.checks.push({
+                    name: `list_pull_requests (open)`,
+                    status: "pass",
+                    durationMs: now() - prsStart,
+                    detail: "Pull requests fetched successfully",
+                    data: parsed,
+                });
+            } else {
+                report.checks.push({
+                    name: `list_pull_requests (open)`,
+                    status: "fail",
+                    durationMs: now() - prsStart,
+                    detail: result.error ?? "Unknown error",
+                });
+            }
+        } catch (err) {
             report.checks.push({
                 name: `list_pull_requests (open)`,
                 status: "fail",
                 durationMs: now() - prsStart,
-                detail: result.error ?? "Unknown error",
+                detail: err instanceof Error ? err.message : String(err),
             });
         }
-    } catch (err) {
+    } else {
         report.checks.push({
-            name: `list_pull_requests (open)`,
-            status: "fail",
-            durationMs: now() - prsStart,
-            detail: err instanceof Error ? err.message : String(err),
+            name: "Repository checks",
+            status: "skip",
+            durationMs: 0,
+            detail: "Set a default repository owner and name to check access to a repository.",
         });
     }
 

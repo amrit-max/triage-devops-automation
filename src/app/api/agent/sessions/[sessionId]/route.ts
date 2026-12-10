@@ -5,6 +5,8 @@
 // ============================================================================
 
 import { NextRequest, NextResponse } from "next/server";
+import { githubAppMode } from "@/lib/github-app-mode";
+import { currentUserId } from "@/lib/github-app";
 import { sessionManager } from "@/lib/mcp/session-manager";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +19,7 @@ export async function GET(
 
     const session = await sessionManager.getSession(sessionId);
 
-    if (!session) {
+    if (!session || (githubAppMode() && session.userId !== await currentUserId()) || (githubAppMode() && !session.userId)) {
         return NextResponse.json(
             { error: `Session '${sessionId}' not found` },
             { status: 404 }

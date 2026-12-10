@@ -6,6 +6,8 @@
 // ============================================================================
 
 import { NextResponse } from "next/server";
+import { githubAppMode } from "@/lib/github-app-mode";
+import { currentUserId } from "@/lib/github-app";
 import { sessionManager } from "@/lib/mcp/session-manager";
 import type { AgentStatus } from "@/lib/mcp/types";
 
@@ -13,7 +15,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
     // Single MongoDB fetch — count statuses in memory to avoid redundant queries
-    const allSessions = await sessionManager.listSessions();
+    const userId = githubAppMode() ? await currentUserId() : undefined;
+    if (githubAppMode() && !userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const allSessions = await sessionManager.listSessions(undefined, userId);
     const running   = allSessions.filter((s) => s.status === "running");
     const completed = allSessions.filter((s) => s.status === "completed");
     const failed    = allSessions.filter((s) => s.status === "failed");

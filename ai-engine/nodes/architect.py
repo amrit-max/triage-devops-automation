@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
+import re
 from textwrap import dedent
 
 from graph.state import SentinelState
 from llm.client import get_architect_llm, get_provider, is_real_only_mode
+
+logger = logging.getLogger(__name__)
 
 ARCHITECT_SYSTEM_PROMPT = dedent(
     """
@@ -33,6 +37,7 @@ ARCHITECT_SYSTEM_PROMPT = dedent(
     - For Click: use the exact button/link label text (e.g. Click "Sign Up")
     - Generate as many scenarios as the code supports — no minimum or maximum
     - Each route/page you find should get its own scenario
+    - If the code contains no usable visible text, still output a scenario that navigates to the target URL.
 
     Example:
     ## Scenario: Home page renders
@@ -70,10 +75,6 @@ def _mock_test_plan(state: SentinelState) -> str:
 
         ## Scenario: Landing page loads
         1. Navigate to {target_url}
-        2. Assert page contains "Welcome"
-
-        ## Scenario: Page structure
-        1. Navigate to {target_url}
         2. Take a snapshot of the page
         """
     ).strip()
@@ -83,7 +84,7 @@ def architect_node(state: SentinelState) -> dict[str, object]:
     _validate_input(state)
 
     if state.get("force_mock"):
-        return {"test_plan": _mock_test_plan(state)}
+        return {"test_plan": _mock_test_plan(state), "test_plan_provider": "mock"}
 
     provider = get_provider()
     llm = get_architect_llm()
@@ -92,7 +93,7 @@ def architect_node(state: SentinelState) -> dict[str, object]:
             raise RuntimeError(
                 f"Architect requires a live LLM, but no API key is configured for provider '{provider}'"
             )
-        return {"test_plan": _mock_test_plan(state)}
+        return {"test_plan": _mock_test_plan(state), "test_plan_provider": "mock"}
 
     target_url = (state.get("target_url") or "http://localhost:3000").rstrip("/")
     code_context = state.get("code_context", "")
@@ -127,11 +128,14 @@ def architect_node(state: SentinelState) -> dict[str, object]:
             ]
         )
         content = response.content if isinstance(response.content, str) else str(response.content)
-        return {"test_plan": content}
+        if not re.search(r"^\s*\d+\.\s+Navigate to\s+https?://\S+", content, re.IGNORECASE | re.MULTILINE):
+            raise ValueError("Model response contained no numbered navigation step")
+        return {"test_plan": content, "test_plan_provider": provider}
     except Exception as err:
         if is_real_only_mode():
             raise RuntimeError(
                 f"Architect live LLM call failed for provider '{provider}': {err.__class__.__name__}"
             ) from err
-        return {"test_plan": _mock_test_plan(state)}
+        logger.warning("Architect fell back to a smoke plan after a %s response error (%s)", provider, type(err).__name__)
+        return {"test_plan": _mock_test_plan(state), "test_plan_provider": "mock"}
 

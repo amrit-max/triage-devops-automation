@@ -1,4 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { currentUserId, resolveConnectedRun } from "@/lib/github-app";
+import { githubAppMode } from "@/lib/github-app-mode";
 import { AgentOrchestrator } from "@/lib/mcp/orchestrator";
 import {
     notifyPipelineStarted,
@@ -10,6 +12,10 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+    const managed = githubAppMode();
+    const userId = managed ? await currentUserId() : undefined;
+    if (managed && !userId) return NextResponse.json({ error: "Sign in to run the pipeline." }, { status: 401 });
+
     const encoder = new TextEncoder();
     
     // Create a stream
@@ -31,11 +37,12 @@ export async function POST(request: NextRequest) {
                     // Empty body is fine
                 }
                 
-                owner = body.owner || process.env.SENTINELQA_DEFAULT_OWNER;
-                repo = body.repo || process.env.SENTINELQA_DEFAULT_REPO;
-                const branch = body.branch || process.env.SENTINELQA_DEFAULT_BRANCH || "main";
-                const target_url = body.target_url || process.env.SENTINELQA_TARGET_URL;
-                const github_token = body.github_token || process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
+                const connected = userId ? await resolveConnectedRun(request, userId, body) : undefined;
+                owner = connected?.owner || body.owner || process.env.SENTINELQA_DEFAULT_OWNER;
+                repo = connected?.repo || body.repo || process.env.SENTINELQA_DEFAULT_REPO;
+                const branch = connected?.branch || body.branch || process.env.SENTINELQA_DEFAULT_BRANCH || "main";
+                const target_url = connected?.targetUrl || body.target_url || process.env.SENTINELQA_TARGET_URL;
+                const github_token = managed ? undefined : body.github_token || process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
                 const github_mcp_mode = body.github_mcp_mode || "npx";
 
                 if (!owner || !repo || !target_url) {
@@ -45,7 +52,7 @@ export async function POST(request: NextRequest) {
                 }
 
                 // 🔔 Notify Slack
-                void notifyPipelineStarted(owner, repo, branch, target_url);
+                if (!managed) void notifyPipelineStarted(owner, repo, branch, target_url);
 
                 const orchestrator = new AgentOrchestrator({
                     owner,
@@ -54,6 +61,8 @@ export async function POST(request: NextRequest) {
                     targetUrl: target_url,
                     githubToken: github_token,
                     githubMcpMode: github_mcp_mode,
+                    userId,
+                    readGitHubFile: connected?.readGitHubFile,
                 });
 
                 // Run the pipeline and pass the SSE callback
@@ -62,7 +71,7 @@ export async function POST(request: NextRequest) {
                 });
 
                 // 🔔 Notify Slack: test results
-                if (results.failed > 0) {
+                if (!managed && results.failed > 0) {
                     const failedSteps = results.results
                         .filter((r) => r.status !== "passed")
                         .map((r) => ({ step: r.name, error: r.error }));
@@ -71,7 +80,7 @@ export async function POST(request: NextRequest) {
                         results.passed, results.failed, results.total,
                         results.duration_ms, results.session_id, failedSteps
                     );
-                } else {
+                } else if (!managed) {
                     void notifyTestsPassed(
                         owner, repo, target_url,
                         results.total, results.duration_ms, results.session_id
@@ -83,7 +92,7 @@ export async function POST(request: NextRequest) {
                 const errorMessage = err instanceof Error ? err.message : "Internal server error";
                 console.error("[API /agent/pipeline/stream] Error:", errorMessage);
 
-                if (owner && repo) {
+                if (!managed && owner && repo) {
                     void notifyPipelineError(owner, repo, "Pipeline Execution", errorMessage);
                 }
 

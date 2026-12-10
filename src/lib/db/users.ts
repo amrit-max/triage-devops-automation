@@ -1,5 +1,5 @@
 import { ObjectId, type Collection } from "mongodb";
-import clientPromise from "@/lib/mongodb";
+import getMongoClient from "@/lib/mongodb";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,7 +30,7 @@ export interface PublicUser {
 // ─── Collection helper ────────────────────────────────────────────────────────
 
 async function col(): Promise<Collection<DBUser>> {
-  const client = await clientPromise;
+  const client = getMongoClient();
   return client.db().collection<DBUser>("users");
 }
 

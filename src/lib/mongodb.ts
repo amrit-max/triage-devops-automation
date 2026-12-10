@@ -1,37 +1,19 @@
 import { MongoClient } from "mongodb";
 
-type GlobalWithMongo = typeof globalThis & {
-  _mongoClientPromise?: Promise<MongoClient>;
+const globalMongo = globalThis as typeof globalThis & {
+  mongoClient?: MongoClient;
 };
 
-const g = global as GlobalWithMongo;
+let client: MongoClient;
 
-/**
- * Returns a singleton MongoClient promise.
- * The URI check is deferred to call time (not module load time)
- * so Next.js can safely import this module during compilation.
- */
-function createClientPromise(): Promise<MongoClient> {
+export default function getMongoClient(): MongoClient {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     throw new Error('Missing environment variable: "MONGODB_URI"');
   }
 
   if (process.env.NODE_ENV === "development") {
-    // Reuse across HMR hot reloads in development
-    if (!g._mongoClientPromise) {
-      g._mongoClientPromise = new MongoClient(uri).connect();
-    }
-    return g._mongoClientPromise;
+    return (globalMongo.mongoClient ??= new MongoClient(uri));
   }
-
-  // In production create a new client per module scope
-  return new MongoClient(uri).connect();
+  return (client ??= new MongoClient(uri));
 }
-
-// clientPromise is only resolved when first awaited at request time
-const clientPromise: Promise<MongoClient> = Promise.resolve().then(
-  createClientPromise,
-);
-
-export default clientPromise;

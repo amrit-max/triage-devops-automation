@@ -10,6 +10,7 @@ class SentinelState(TypedDict, total=False):
     code_context: str
 
     test_plan: str
+    test_plan_provider: str
     test_results: list[dict[str, Any]]
     decision: str
     session_id: str

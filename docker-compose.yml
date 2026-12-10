@@ -2,13 +2,14 @@ services:
   # ── Next.js App ──────────────────────────────────────────────────────────
   sentinelqa-app:
     build: .
+    command: ["npm", "start", "--", "--hostname", "0.0.0.0"]
     env_file:
       - .env
     ports:
-      - "3000:3000"
+      - "${TRIAGE_PORT:-3000}:3000"
     environment:
       - MONGODB_URI=mongodb://mongodb:27017/sentinelqa
-      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_URL=${NEXTAUTH_URL_OVERRIDE:-http://localhost:${TRIAGE_PORT:-3000}}
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_PERSONAL_ACCESS_TOKEN}
       - GITHUB_ID=${GITHUB_ID:-}
@@ -29,7 +30,7 @@ services:
   mongodb:
     image: mongo:7
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -48,9 +49,11 @@ services:
     volumes:
       - ./ai-engine:/app
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       - LLM_PROVIDER=${LLM_PROVIDER:-openai}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-20b}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}

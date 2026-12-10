@@ -19,11 +19,9 @@ POST /api/courier/issue
 - Per-agent status tracking
 - Checkpoint support for LangGraph state
 
-### 3. **WebSocket Hub** (Real-time updates)
-- 11 event types: pipeline, agent, test, healing, courier
-- Room-based sessions
-- React hook: `useSessionWebSocket(sessionId)`
-- Orchestrator emits events at every stage
+### 3. Live dashboard updates
+
+The dashboard receives progress through the pipeline event stream.
 
 ### 4. **Docker Compose** (Full stack)
 ```bash
@@ -139,14 +137,13 @@ GitHub Webhook → Orchestrator
   ├─→ AI Engine: Analyze failures (Healer agent — TODO)
   └─→ Courier: Create PR/Issue on GitHub
 
-Real-time events → WebSocket → Dashboard
+Real-time events → HTTP stream → Dashboard
 Sessions → MongoDB (survives restarts)
 ```
 
 ## Next Steps
 
 - [ ] Aaskar: Healer agent implementation
-- [ ] Harsh/Himanshu: Wire dashboard to WebSocket events
 - [ ] Integration test: Full pipeline with real GitHub repo
 - [ ] Demo walkthrough with pre-recorded flow
 
@@ -157,8 +154,6 @@ Sessions → MongoDB (survives restarts)
 - `src/lib/mcp/ai-engine-client.ts` — AI service wrapper
 - `src/lib/mcp/watchdog.ts` — Mock metrics
 - `src/lib/websocket/events.ts` — Event type definitions
-- `src/lib/websocket/server.ts` — Socket.io singleton
-- `src/hooks/use-websocket.ts` — React WebSocket hook
 - `src/app/api/courier/pr/route.ts` — PR creation endpoint
 - `src/app/api/courier/issue/route.ts` — Issue creation endpoint
 - `src/app/api/watchdog/metrics/route.ts` — Metrics snapshot
@@ -169,7 +164,7 @@ Sessions → MongoDB (survives restarts)
 - `ai-engine/server.py` — FastAPI wrapper for LangGraph
 
 **Modified Files:**
-- `src/lib/mcp/orchestrator.ts` — Added Courier, WebSocket, AI Engine calls
+- `src/lib/mcp/orchestrator.ts` — Added Courier, progress events, AI Engine calls
 - `src/lib/mcp/session-manager.ts` — MongoDB persistence
 - `next.config.mjs` — Added `output: "standalone"`
 - `package.json` — Added socket.io dependencies
@@ -177,6 +172,6 @@ Sessions → MongoDB (survives restarts)
 - `ai-engine/README.md` — Updated with server docs
 
 **Aaskar's Files (merged from dev-rana):**
-- `ai-engine/sentinel/` — LangGraph agents and state
+- `ai-engine/graph/` — LangGraph agents and state
 - `ai-engine/run_*.py` — Test runners
 - `ai-engine/.env.example` — LLM config

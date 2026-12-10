@@ -1,4 +1,4 @@
-# AI Engine (Aaskar)
+# AI Engine
 
 This folder contains the Python LangGraph service for SentinelQA.
 
@@ -76,7 +76,7 @@ python main.py --mock-tests
 Health check. Returns LLM provider status.
 
 ### `POST /generate-test-plan`
-Generate a test plan from code context.
+Generate a test plan from code context. The HTTP endpoint invokes the Architect node, and the web app executes the returned plan.
 ```json
 {
   "code_context": "...",
@@ -88,16 +88,16 @@ Generate a test plan from code context.
 ```
 
 ### `POST /analyze-failure`
-Analyze test failures. Healer agent is still TODO.
+Analyze test failures and return the Healer node’s report, proposed fix, and confidence score.
 
 ## LLM Provider Config
-Default provider is OpenAI.
+Set `LLM_PROVIDER` to `groq`, `openai`, `anthropic`, or `gemini`.
 
 `.env` example:
 ```env
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o-mini
+LLM_PROVIDER=groq
+GROQ_API_KEY=
+GROQ_MODEL=openai/gpt-oss-20b
 ```
 
 If no key is available, Architect falls back to a deterministic mock plan.

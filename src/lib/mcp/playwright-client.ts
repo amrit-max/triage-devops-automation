@@ -79,13 +79,12 @@ export class PlaywrightMCPClient {
     // from defaulting to Google Chrome (which may not be installed).
     npxArgs.push("--browser", this.config.browserName);
 
+    if (this.config.allowedOrigin) {
+      npxArgs.push("--isolated", "--allowed-origins", this.config.allowedOrigin);
+    }
+
     const spawnOptions: SpawnOptions = {
       stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        // Ensure the MCP server finds the pre-installed browser
-        PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || "/ms-playwright",
-      },
       shell: process.platform === "win32",
     };
 

@@ -23,7 +23,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 2. Setup Next.js Frontend
 WORKDIR /app
 # Install frontend dependencies
-RUN npm install
+RUN npm ci
 
 # Install Playwright and its Chromium dependencies
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
