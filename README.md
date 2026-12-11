@@ -2,6 +2,11 @@
 
 TriAge is a web QA dashboard. It reads GitHub repository context, generates browser test plans, runs them with Playwright, and shows the results and failure analysis. The landing page includes a standalone simulator.
 
+## Live demo
+
+- [TriAge dashboard](https://p01--triage-devops-automation--9rxbs958tyg4.code.run/) — sign in and run tests.
+- [Release Checklist demo app](https://lucent-sprite-f1a6eb.netlify.app/) — the website TriAge tests.
+
 ## Start locally on Windows
 
 Use Node.js 20, Python 3.12, and an accessible MongoDB instance. If Docker Desktop is running, `docker compose up -d mongodb` starts the project's local database. You can also use an existing MongoDB instance or Atlas.
