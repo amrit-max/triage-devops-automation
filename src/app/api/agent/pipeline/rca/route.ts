@@ -65,9 +65,10 @@ export async function GET() {
       const userId = await currentUserId();
       if (!userId) return NextResponse.json({ error: "Sign in to view Healer reports." }, { status: 401 });
 
-      const sessions = await sessionManager.listHealerReports(userId);
-      const reports = sessions.flatMap(({ id, healer_report: report }) => report ? [{
-        id,
+      const session = await sessionManager.getLatestPipelineSession(userId);
+      const report = session?.healer_report;
+      const reports = session && report ? [{
+        id: session.id,
         title: "Test failure analysis",
         repo: report.repository,
         agent: "Healer",
@@ -77,8 +78,8 @@ export async function GET() {
         confidence: report.confidence,
         rca_report: report.rca_report,
         proposed_fix: report.proposed_fix,
-      }] : []);
-      return NextResponse.json({ reports });
+      }] : [];
+      return NextResponse.json({ reports, runStatus: session?.status ?? null });
     } catch (error) {
       console.error("[RCA API] Could not load saved Healer reports:", error);
       return NextResponse.json({ error: "Could not load saved Healer reports." }, { status: 500 });

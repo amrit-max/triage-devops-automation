@@ -101,12 +101,17 @@ export class SessionManager {
     }
   }
 
-  async listHealerReports(userId: string) {
+  async getLatestPipelineSession(userId: string) {
     const col = await this.getCollection();
-    return col.find<Pick<PersistedSession, "id" | "healer_report">>(
-      { userId, healer_report: { $exists: true } },
-      { projection: { _id: 0, id: 1, healer_report: 1 } },
-    ).sort({ created_at: -1 }).limit(20).toArray();
+    return col.findOne<Pick<PersistedSession, "id" | "status" | "healer_report">>(
+      { userId },
+      { sort: { created_at: -1, _id: -1 }, projection: { _id: 0, id: 1, status: 1, healer_report: 1 } },
+    );
+  }
+
+  async startPipelineTests(input: TestPlanInput): Promise<void> {
+    const col = await this.getCollection();
+    await col.updateOne({ id: input.session_id }, { $set: { input, status: "running" } });
   }
 
   /**

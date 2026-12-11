@@ -50,6 +50,7 @@ import { Separator } from "@/components/ui/separator";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { SessionStatus } from "@/lib/mcp/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1069,7 +1070,7 @@ function TestsTab({ tests, onViewReport }: { tests: TestResult[]; onViewReport?:
       {failed > 0 && onViewReport && (
         <Button variant="outline" onClick={onViewReport}>
           <FileSearch className="mr-2 h-4 w-4" />
-          View Healer reports
+          View Healer report
         </Button>
       )}
 
@@ -1165,20 +1166,30 @@ interface RcaReport {
   pr_url?: string;
 }
 
-function RcaTab({ running }: { running: boolean }) {
+function RcaTab({ running, hosted }: { running: boolean; hosted: boolean }) {
   const [reports, setReports] = useState<RcaReport[]>([]);
+  const [runStatus, setRunStatus] = useState<SessionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    if (hosted && running) {
+      setReports([]);
+      setRunStatus(null);
+      setLoading(true);
+      return;
+    }
     const controller = new AbortController();
     setError(false);
     async function loadReports() {
       try {
         const res = await fetch("/api/agent/pipeline/rca", { signal: controller.signal });
         if (!res.ok) throw new Error("Could not load Healer reports.");
-        const data: { reports: RcaReport[] } = await res.json();
-        if (!controller.signal.aborted) setReports(data.reports);
+        const data: { reports: RcaReport[]; runStatus?: SessionStatus | null } = await res.json();
+        if (!controller.signal.aborted) {
+          setReports(data.reports);
+          setRunStatus(data.runStatus ?? null);
+        }
       } catch {
         if (!controller.signal.aborted) setError(true);
       } finally {
@@ -1187,7 +1198,11 @@ function RcaTab({ running }: { running: boolean }) {
     }
     void loadReports();
     return () => controller.abort();
-  }, [running]);
+  }, [hosted, running]);
+
+  if (hosted && running) {
+    return <p className="p-4 text-sm text-muted-foreground">The pipeline is running. If a test fails, the Healer report will appear here when analysis finishes.</p>;
+  }
 
   if (loading) {
     return <div className="text-center py-10 text-muted-foreground"><Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" /> Loading RCA Reports...</div>;
@@ -1201,9 +1216,13 @@ function RcaTab({ running }: { running: boolean }) {
     return (
       <div className="flex flex-col items-center justify-center h-64 text-muted-foreground/50">
         <FileSearch className="w-12 h-12 mb-3 opacity-30" />
-        <p className="text-sm">No RCA reports yet</p>
+        <p className="text-sm">{hosted ? "No report for the latest run" : "No RCA reports yet"}</p>
         <p className="text-xs mt-1">
-          Reports appear here once test failures are analyzed
+          {hosted ? (
+            runStatus === "completed" ? "The latest run passed." :
+            runStatus === "failed" ? "The latest run failed without a saved Healer report." :
+            runStatus ? "The latest run is still in progress." : "Run the pipeline to see its report here."
+          ) : "Reports appear here once test failures are analyzed"}
         </p>
       </div>
     );
@@ -1967,7 +1986,7 @@ export default function DashboardPage() {
                   <LiveTerminalPanel lines={terminalLines} />
                 </div>
               )}
-              {activeTab === "rca" && <RcaTab running={running} />}
+              {activeTab === "rca" && <RcaTab running={running} hosted={Boolean(connection?.enabled)} />}
               {activeTab === "prs" && <PrsTab />}
               {activeTab === "settings" && <SettingsTab />}
             </motion.div>
