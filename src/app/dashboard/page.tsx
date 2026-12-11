@@ -87,7 +87,7 @@ interface TestResult {
   id: number;
   name: string;
   flow: string;
-  status: "passed" | "failed" | "running" | "pending";
+  status: "passed" | "failed" | "running" | "pending" | "skipped";
   duration: string;
   error?: string;
 }
@@ -452,10 +452,14 @@ function StatCard({
 
 // ─── Agent Status Badge ───────────────────────────────────────────────────────
 
-function StatusBadge({ status }: { status: AgentStatus }) {
+function StatusBadge({ status }: { status: AgentStatus | "skipped" }) {
   const map = {
     idle: {
       label: "Idle",
+      cls: "text-muted-foreground bg-muted/40 border-border/40",
+    },
+    skipped: {
+      label: "Skipped",
       cls: "text-muted-foreground bg-muted/40 border-border/40",
     },
     running: {
@@ -815,7 +819,7 @@ function OverviewTab({
   }, []);
 
   const passed = tests.filter((t) => t.status === "passed").length;
-  const failed = tests.filter((t) => t.status !== "passed").length;
+  const failed = tests.filter((t) => t.status === "failed").length;
   const total = tests.length;
   const passRate = total > 0 ? Math.round((passed / total) * 100) : 0;
   const activeAgents = Object.values(agentStatuses).filter(
@@ -1039,16 +1043,18 @@ function TestsTab({ tests }: { tests: TestResult[] }) {
   const passed = tests.filter((t) => t.status === "passed").length;
   const failed = tests.filter((t) => t.status === "failed").length;
   const pending = tests.filter((t) => t.status === "pending").length;
+  const skipped = tests.filter((t) => t.status === "skipped").length;
 
   return (
     <div className="space-y-4">
       {/* Summary */}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
           { label: "Total", value: tests.length, color: "text-foreground" },
           { label: "Passed", value: passed, color: "text-emerald-400" },
           { label: "Failed", value: failed, color: "text-red-400" },
           { label: "Pending", value: pending, color: "text-muted-foreground" },
+          { label: "Skipped", value: skipped, color: "text-muted-foreground" },
         ].map((item) => (
           <div
             key={item.label}
@@ -1108,7 +1114,9 @@ function TestsTab({ tests }: { tests: TestResult[] }) {
               <div className="col-span-2">
                 <StatusBadge
                   status={
-                    test.status === "pending"
+                    test.status === "skipped"
+                      ? "skipped"
+                      : test.status === "pending"
                       ? "idle"
                       : test.status === "running"
                         ? "running"

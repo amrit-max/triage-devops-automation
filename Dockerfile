@@ -27,6 +27,7 @@ RUN npm ci
 
 # Install Playwright and its Chromium dependencies
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+ENV PLAYWRIGHT_MCP_LAUNCH_MODE=pipe
 RUN npx playwright install --with-deps chromium
 
 # Build the Next.js app for production

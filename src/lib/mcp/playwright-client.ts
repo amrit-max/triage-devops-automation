@@ -69,7 +69,6 @@ export class PlaywrightMCPClient {
 
     const mcpPackage =
       process.env.PLAYWRIGHT_MCP_PACKAGE ?? "@playwright/mcp@0.0.68";
-    console.log(`[MCP Client] Starting MCP server via npx ${mcpPackage}`);
 
     const npxArgs = [mcpPackage];
     if (this.config.headless) {
@@ -88,10 +87,22 @@ export class PlaywrightMCPClient {
       shell: process.platform === "win32",
     };
 
-    if (process.platform === "win32") {
-      this.process = spawn("npx.cmd", npxArgs, spawnOptions);
+    if (
+      process.env.PLAYWRIGHT_MCP_LAUNCH_MODE === "pipe" &&
+      this.config.headless &&
+      this.config.browserName === "chromium" &&
+      this.config.allowedOrigin &&
+      !process.env.PLAYWRIGHT_MCP_PACKAGE
+    ) {
+      console.log("[MCP Client] Starting MCP server with headless Chromium over a pipe");
+      this.process = spawn(process.execPath, [
+        "scripts/playwright-mcp-pipe.cjs",
+        this.config.allowedOrigin,
+      ], { ...spawnOptions, shell: false });
     } else {
-      this.process = spawn("npx", npxArgs, spawnOptions);
+      console.log(`[MCP Client] Starting MCP server via npx ${mcpPackage}`);
+      const command = process.platform === "win32" ? "npx.cmd" : "npx";
+      this.process = spawn(command, npxArgs, spawnOptions);
     }
 
     if (!this.process) {
