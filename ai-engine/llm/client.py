@@ -31,19 +31,21 @@ def is_real_only_mode() -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
-def get_architect_llm() -> Optional[object]:
+def get_architect_llm(*, for_healer: bool = False) -> Optional[object]:
     provider = get_provider()
 
     if provider == "groq":
         api_key = get_provider_key(provider)
         if not api_key:
             return None
-        return ChatOpenAI(
+        llm = ChatOpenAI(
             base_url="https://api.groq.com/openai/v1",
             api_key=api_key,
             model=os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b",
             temperature=0,
+            **({"timeout": 25, "max_retries": 0} if for_healer else {}),
         )
+        return llm.bind(response_format={"type": "json_object"}) if for_healer else llm
 
     if provider == "openai":
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -67,4 +69,4 @@ def get_architect_llm() -> Optional[object]:
 
 
 def get_healer_llm() -> Optional[object]:
-    return get_architect_llm()
+    return get_architect_llm(for_healer=True)
