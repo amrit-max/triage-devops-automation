@@ -21,8 +21,29 @@ export async function POST(request: NextRequest) {
     // Create a stream
     const stream = new ReadableStream({
         async start(controller) {
-            const sendEvent = (event: string, data: any) => {
-                controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+            // The browser or a proxy may drop the connection mid-run. Writes after that are ignored,
+            // so the pipeline still finishes and saves its results and Healer report.
+            let open = true;
+            const write = (chunk: string) => {
+                if (!open) return;
+                try {
+                    controller.enqueue(encoder.encode(chunk));
+                } catch {
+                    open = false;
+                }
+            };
+            const sendEvent = (event: string, data: any) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+            // Browser steps can take a minute with no events; a comment line keeps proxies from closing the stream.
+            const heartbeat = setInterval(() => write(": ping\n\n"), 15_000);
+            const close = () => {
+                clearInterval(heartbeat);
+                if (!open) return;
+                open = false;
+                try {
+                    controller.close();
+                } catch {
+                    // Already closed by the client.
+                }
             };
 
             let owner = "";
@@ -47,7 +68,7 @@ export async function POST(request: NextRequest) {
 
                 if (!owner || !repo || !target_url) {
                     sendEvent("error", { error: "Missing required fields: owner, repo, target_url (and not found in env)" });
-                    controller.close();
+                    close();
                     return;
                 }
 
@@ -87,7 +108,7 @@ export async function POST(request: NextRequest) {
                     );
                 }
 
-                controller.close();
+                close();
             } catch (err) {
                 const errorMessage = err instanceof Error ? err.message : "Internal server error";
                 console.error("[API /agent/pipeline/stream] Error:", errorMessage);
@@ -97,7 +118,7 @@ export async function POST(request: NextRequest) {
                 }
 
                 sendEvent("error", { error: errorMessage });
-                controller.close();
+                close();
             }
         }
     });
@@ -107,6 +128,7 @@ export async function POST(request: NextRequest) {
             "Content-Type": "text/event-stream",
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
         },
     });
 }

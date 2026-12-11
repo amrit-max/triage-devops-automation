@@ -1737,6 +1737,47 @@ export default function DashboardPage() {
       setStage("failed");
     };
 
+    // The pipeline keeps running on the server if the live log disconnects, so follow the saved run instead.
+    const followSavedRun = async () => {
+      setTerminalLines((lines) => [...lines, {
+        text: "[INFO] Live log disconnected. The pipeline is still running on the server; waiting for its result…",
+        type: "warn", ts: now(),
+      }]);
+      const deadline = Date.now() + 12 * 60_000;
+      let failedSince = 0;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        const data = await fetch("/api/agent/pipeline/rca", { cache: "no-store" })
+          .then((response) => (response.ok ? response.json() : null))
+          .catch(() => null);
+        const status = data?.runStatus;
+        const report = data?.reports?.[0];
+        if (report || status === "completed") {
+          setAgentStatuses((statuses) => ({
+            ...statuses,
+            scripter: status === "failed" ? "error" : "success",
+            healer: report ? "success" : statuses.healer,
+          }));
+          if (report) setAgentTasks((tasks) => ({ ...tasks, healer: "Analysis ready in RCA Reports" }));
+          setTerminalLines((lines) => [...lines, {
+            text: report
+              ? "[DONE] Tests found failures. The Healer report is ready under RCA Reports."
+              : "[DONE] All browser tests passed.",
+            type: report ? "warn" : "success", ts: now(),
+          }]);
+          setStage(status === "failed" ? "failed" : "complete");
+          return;
+        }
+        // A failed run gets a Healer report within about two minutes; stop waiting after that.
+        if (status === "failed") {
+          failedSince ||= Date.now();
+          if (Date.now() - failedSince > 150_000) break;
+        }
+      }
+      failRun("Lost the connection and could not confirm the pipeline result. Check Test Results and RCA Reports.");
+    };
+
+    let started = false;
     try {
       const bodyParams = connectedRepo ? {
         installation_id: connectedRepo.installationId,
@@ -1756,6 +1797,7 @@ export default function DashboardPage() {
 
       if (!res.ok) throw new Error(`Pipeline request failed (HTTP ${res.status})`);
       if (!res.body) throw new Error("No response body");
+      started = true;
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -1826,13 +1868,15 @@ export default function DashboardPage() {
           }
         }
       }
-      failRun("The pipeline stream ended before reporting a result.");
+      if (connection?.enabled) await followSavedRun();
+      else failRun("The pipeline stream ended before reporting a result.");
     } catch (error) {
-      failRun(error instanceof Error ? error.message : "Pipeline failed.");
+      if (started && connection?.enabled) await followSavedRun();
+      else failRun(error instanceof Error ? error.message : "Pipeline failed.");
     } finally {
       setRunning(false);
     }
-  }, [running]);
+  }, [running, connection?.enabled]);
 
   useEffect(() => {
     if (authStatus !== "authenticated") return;
