@@ -418,6 +418,7 @@ export class AgentOrchestrator {
                 "frontend/src/App.jsx", "frontend/src/App.tsx",
                 // index.html for Vite apps
                 "index.html", "Client/index.html", "frontend/index.html",
+                "app.js",
             ];
 
             let filesFound = 0;

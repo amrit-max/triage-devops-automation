@@ -212,6 +212,9 @@ def healer_node(state: SentinelState) -> dict[str, object]:
         Recent Git Diff:
         {state.get('git_diff', 'No recent diff provided.')}
 
+        Repository source excerpts:
+        {state.get('code_context', '')[:12000]}
+
         Failed execution summary:
         {_failure_context(failures)}
 

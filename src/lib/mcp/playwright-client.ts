@@ -41,10 +41,17 @@ export class PlaywrightMCPClient {
   private buffer = "";
   private _isConnected = false;
   private config: MCPServerConfig;
+  private readonly useHostedBrowser: boolean;
 
   constructor(config: Partial<MCPServerConfig> = {}) {
     this.config = { ...DEFAULT_MCP_CONFIG, ...config };
-    const defaultRequestTimeoutMs = 60000;
+    this.useHostedBrowser =
+      process.env.PLAYWRIGHT_MCP_LAUNCH_MODE === "pipe" &&
+      this.config.headless &&
+      this.config.browserName === "chromium" &&
+      Boolean(this.config.allowedOrigin) &&
+      !process.env.PLAYWRIGHT_MCP_PACKAGE;
+    const defaultRequestTimeoutMs = this.useHostedBrowser ? 120_000 : 60_000;
     const rawTimeout = process.env.PLAYWRIGHT_MCP_REQUEST_TIMEOUT_MS;
     const parsedTimeout =
       rawTimeout !== undefined ? Number.parseInt(rawTimeout, 10) : Number.NaN;
@@ -87,13 +94,7 @@ export class PlaywrightMCPClient {
       shell: process.platform === "win32",
     };
 
-    if (
-      process.env.PLAYWRIGHT_MCP_LAUNCH_MODE === "pipe" &&
-      this.config.headless &&
-      this.config.browserName === "chromium" &&
-      this.config.allowedOrigin &&
-      !process.env.PLAYWRIGHT_MCP_PACKAGE
-    ) {
+    if (this.useHostedBrowser && this.config.allowedOrigin) {
       console.log("[MCP Client] Starting MCP server with headless Chromium over a pipe");
       this.process = spawn(process.execPath, [
         "scripts/playwright-mcp-pipe.cjs",
@@ -169,7 +170,16 @@ export class PlaywrightMCPClient {
    * Navigate to a URL.
    */
   async navigate(url: string): Promise<MCPToolResponse> {
-    return this.callTool("browser_navigate", { url });
+    const result = await this.callTool("browser_navigate", { url });
+    if (!this.useHostedBrowser || result.success) return result;
+    const error = result.error ?? "";
+    // Navigation already finished if the MCP tool reached its snapshot step.
+    if (/page\._snapshotForAI:.*Timeout/i.test(error)) return this.snapshot();
+    if (/page\.goto:.*Timeout/i.test(error)) {
+      const retry = await this.callTool("browser_navigate", { url });
+      return /page\._snapshotForAI:.*Timeout/i.test(retry.error ?? "") ? this.snapshot() : retry;
+    }
+    return result;
   }
 
   /**
