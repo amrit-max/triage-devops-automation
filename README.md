@@ -5,7 +5,6 @@ TriAge is a web QA dashboard. It reads GitHub repository context, generates brow
 ## Live demo
 
 - [TriAge dashboard](https://p01--triage-devops-automation--9rxbs958tyg4.code.run/) — sign in and run tests.
-- [Release Checklist demo app](https://lucent-sprite-f1a6eb.netlify.app/) — the website TriAge tests.
 
 ## Start locally on Windows
 
