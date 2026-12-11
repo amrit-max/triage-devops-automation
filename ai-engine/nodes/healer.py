@@ -40,6 +40,8 @@ HEALER_SYSTEM_PROMPT = dedent(
     - prefer the most likely root cause
     - identify whether this is most likely a test issue, UI regression, selector mismatch, timing issue, or backend problem
     - propose the smallest possible code or test change: change only the line(s) that cause the failure and keep all other behavior
+    - when the same statement appears more than once, change only the misplaced occurrence and leave the correct one untouched
+    - proposed_fix and proposed_patch must describe the same change; the patch removes only the lines the fix names
     - For an application bug, identify the actual behavior in the repository that explains the failed step.
     - Cite the exact repository path in source_file and quote one to three consecutive source lines in source_excerpt.
     - source_excerpt is plain source code copied from the file, never a diff: no leading + or - markers.
@@ -160,7 +162,11 @@ def _parse_response(content: str, source_files: dict[str, str]) -> dict[str, obj
     rca_type = payload.get("rca_type")
     rca_report = payload.get("rca_report")
     proposed_fix = payload.get("proposed_fix")
-    proposed_patch = str(payload.get("proposed_patch", "")).strip()
+    # Drop wrapper lines some models add around a diff, such as "*** End Patch ***".
+    proposed_patch = "\n".join(
+        line for line in str(payload.get("proposed_patch", "")).strip().splitlines()
+        if not re.match(r"^\*\*\* .*\*\*\*$|^\*\*\* (Begin|End) Patch", line)
+    ).strip()
     fix_branch = str(payload.get("fix_branch", "")).strip()
     raw_target_files = payload.get("target_files", [])
     confidence_score = float(payload["confidence_score"])

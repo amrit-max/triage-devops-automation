@@ -98,6 +98,8 @@ Set `LLM_PROVIDER` to `groq`, `openai`, `anthropic`, or `gemini`.
 LLM_PROVIDER=groq
 GROQ_API_KEY=
 GROQ_MODEL=openai/gpt-oss-20b
+# Optional: model for Healer root-cause analysis (default openai/gpt-oss-120b)
+GROQ_HEALER_MODEL=
 ```
 
 If no key is available, Architect falls back to a deterministic mock plan.

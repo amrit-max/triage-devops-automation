@@ -38,10 +38,16 @@ def get_architect_llm(*, for_healer: bool = False) -> Optional[object]:
         api_key = get_provider_key(provider)
         if not api_key:
             return None
+        # Root-cause analysis needs stronger reasoning than test planning, so the Healer has its own model.
+        model = (
+            os.getenv("GROQ_HEALER_MODEL", "").strip() or "openai/gpt-oss-120b"
+            if for_healer
+            else os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b"
+        )
         llm = ChatOpenAI(
             base_url="https://api.groq.com/openai/v1",
             api_key=api_key,
-            model=os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b",
+            model=model,
             temperature=0,
             **({"timeout": 25, "max_retries": 0} if for_healer else {}),
         )

@@ -54,7 +54,7 @@ Use a read-only GitHub token when you only need repository context. Existing iss
 
 ## Docker Compose
 
-Configure the root `.env`, then run `docker compose up --build`. Open the app on [port 3000](http://localhost:3000) and the engine health endpoint on [port 5000](http://localhost:5000/health). Compose points the app to the bundled MongoDB and Python services. To use Groq, set `LLM_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-20b`, and `GROQ_API_KEY` in the root `.env`. On a hosted deployment, configure the key as a secret on the Python service. Use `docker compose down` to stop the services.
+Configure the root `.env`, then run `docker compose up --build`. Open the app on [port 3000](http://localhost:3000) and the engine health endpoint on [port 5000](http://localhost:5000/health). Compose points the app to the bundled MongoDB and Python services. To use Groq, set `LLM_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-20b`, and `GROQ_API_KEY` (the Healer uses `openai/gpt-oss-120b` unless `GROQ_HEALER_MODEL` is set) in the root `.env`. On a hosted deployment, configure the key as a secret on the Python service. Use `docker compose down` to stop the services.
 
 If port 3000 is in use, set `TRIAGE_PORT=3001` in the root `.env` and open [port 3001](http://localhost:3001).
 
