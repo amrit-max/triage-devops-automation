@@ -3,11 +3,14 @@ from __future__ import annotations
 import logging
 import re
 from textwrap import dedent
+from urllib.parse import urlsplit
 
 from graph.state import SentinelState
 from llm.client import get_architect_llm, get_provider, is_real_only_mode
 
 logger = logging.getLogger(__name__)
+NAVIGATION_STEP = re.compile(r"^\s*\d+\.\s+Navigate\b(.*)$", re.IGNORECASE | re.MULTILINE)
+NAVIGATION_PATH = re.compile(r"[ \t]+to[ \t]+(/[^/\\\s][^\\\s]*|/)[ \t]*", re.IGNORECASE)
 
 ARCHITECT_SYSTEM_PROMPT = dedent(
     """
@@ -32,7 +35,8 @@ ARCHITECT_SYSTEM_PROMPT = dedent(
     OUTPUT FORMAT:
     - Output only scenario headings (## Scenario: ...) and numbered steps
     - Each step must start with: Navigate, Assert, Click, Type, Wait, Select, or Hover
-    - For Navigate: ALWAYS use the FULL URL (e.g. https://example.com/team), never relative paths
+    - For Navigate: use a path starting with one slash (e.g. / or /team).
+    - Write the path as plain text without a hostname, Markdown link, or quotes.
     - For Assert: use EXACT text strings from JSX/HTML content (e.g. "Meet Our Team", not "team")
     - For Click: use the exact button/link label text (e.g. Click "Sign Up")
     - Generate as many scenarios as the code supports — no minimum or maximum
@@ -41,12 +45,12 @@ ARCHITECT_SYSTEM_PROMPT = dedent(
 
     Example:
     ## Scenario: Home page renders
-    1. Navigate to https://example.com
+    1. Navigate to /
     2. Assert page contains "Welcome to Our App"
     3. Click "Get Started"
 
     ## Scenario: Team page renders
-    1. Navigate to https://example.com/team
+    1. Navigate to /team
     2. Assert page contains "Meet the Team"
     """
 ).strip()
@@ -96,6 +100,7 @@ def architect_node(state: SentinelState) -> dict[str, object]:
         return {"test_plan": _mock_test_plan(state), "test_plan_provider": "mock"}
 
     target_url = (state.get("target_url") or "http://localhost:3000").rstrip("/")
+    target_path = urlsplit(target_url).path or "/"
     code_context = state.get("code_context", "")
 
     user_prompt = dedent(
@@ -114,23 +119,29 @@ def architect_node(state: SentinelState) -> dict[str, object]:
         {code_context[:12000]}
         ```
 
-        Generate E2E test scenarios for the deployed website at {target_url}.
+        Generate E2E test scenarios for the deployed website. Start at {target_path}.
         For each route/page you find in the code, create a Navigate + Assert scenario.
-        Use FULL URLs (e.g. {target_url}/team) for all Navigate steps.
+        Use only paths such as {target_path} or /team for Navigate steps. The runner supplies the host.
         """
     ).strip()
 
     try:
-        response = llm.invoke(
-            [
-                {"role": "system", "content": ARCHITECT_SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ]
-        )
-        content = response.content if isinstance(response.content, str) else str(response.content)
-        if not re.search(r"^\s*\d+\.\s+Navigate to\s+https?://\S+", content, re.IGNORECASE | re.MULTILINE):
-            raise ValueError("Model response contained no numbered navigation step")
-        return {"test_plan": content, "test_plan_provider": provider}
+        messages = [
+            {"role": "system", "content": ARCHITECT_SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ]
+        for attempt in range(2):
+            response = llm.invoke(messages)
+            content = response.content if isinstance(response.content, str) else ""
+            navigation = NAVIGATION_STEP.findall(content)
+            if navigation and all(NAVIGATION_PATH.fullmatch(step) for step in navigation):
+                return {"test_plan": content, "test_plan_provider": provider}
+            if attempt == 0:
+                messages.append({
+                    "role": "user",
+                    "content": f"Regenerate the plan. Include a numbered step like '1. Navigate to {target_path}'. Use paths without hostnames for every Navigate step.",
+                })
+        raise ValueError("Model response lacked valid path-only navigation steps")
     except Exception as err:
         if is_real_only_mode():
             raise RuntimeError(
