@@ -8,6 +8,7 @@ export function middleware(request: NextRequest) {
   // and write endpoints use shared deployment credentials.
   if (path.startsWith("/api/auth/") || path.startsWith("/api/github/") ||
       path === "/api/agent/pipeline/stream" || path === "/api/agent/config" ||
+      (path === "/api/agent/pipeline/rca" && request.method === "GET") ||
       path === "/api/agent/status" || path.startsWith("/api/agent/sessions/")) {
     return NextResponse.next();
   }
