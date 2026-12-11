@@ -51,7 +51,7 @@ export class PlaywrightMCPClient {
       this.config.browserName === "chromium" &&
       Boolean(this.config.allowedOrigin) &&
       !process.env.PLAYWRIGHT_MCP_PACKAGE;
-    const defaultRequestTimeoutMs = this.useHostedBrowser ? 120_000 : 60_000;
+    const defaultRequestTimeoutMs = this.useHostedBrowser ? 165_000 : 60_000;
     const rawTimeout = process.env.PLAYWRIGHT_MCP_REQUEST_TIMEOUT_MS;
     const parsedTimeout =
       rawTimeout !== undefined ? Number.parseInt(rawTimeout, 10) : Number.NaN;

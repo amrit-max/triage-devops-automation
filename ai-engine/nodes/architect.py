@@ -40,7 +40,8 @@ ARCHITECT_SYSTEM_PROMPT = dedent(
     - For Assert: use EXACT text strings from JSX/HTML content (e.g. "Meet Our Team", not "team")
     - For Click: use the exact button/link label text (e.g. Click "Sign Up")
     - For user-facing forms, include a submission with sample input and assert the visible result after submission.
-    - Keep steps that use the same page together unless a fresh page is required.
+    - Reuse the current page for related checks and actions. Navigate again only when the route changes or an explicit reset is required.
+    - Prefer one identifying heading and assertions about user-visible behavior. Redundant checks of labels and help text add no coverage for a workflow.
     - Generate as many scenarios as the code supports — no minimum or maximum
     - Each route/page you find should get its own scenario
     - If the code contains no usable visible text, still output a scenario that navigates to the target URL.
@@ -122,7 +123,7 @@ def architect_node(state: SentinelState) -> dict[str, object]:
         ```
 
         Generate E2E test scenarios for the deployed website. Start at {target_path}.
-        For each route/page you find in the code, create a Navigate + Assert scenario.
+        For each route/page you find in the code, create a compact scenario that checks its key behavior.
         Use only paths such as {target_path} or /team for Navigate steps. The runner supplies the host.
         """
     ).strip()

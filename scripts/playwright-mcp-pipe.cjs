@@ -8,7 +8,7 @@ async function main() {
   const server = await createConnection({
     browser: { isolated: true },
     network: { allowedOrigins: [allowedOrigin] },
-    timeouts: { navigation: 55_000, action: 20_000 },
+    timeouts: { navigation: 55_000, action: 60_000 },
   }, async () => {
     // Match Playwright's direct headless launch, which uses a pipe for CDP.
     browserPromise ??= chromium.launch({
