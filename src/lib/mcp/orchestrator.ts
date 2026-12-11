@@ -175,6 +175,11 @@ export class AgentOrchestrator {
                     codeContext,
                     "" // diff
                 );
+                if (this.config.userId) {
+                    await sessionManager.saveHealerReport(
+                        sessionId, this.config.userId, `${this.config.owner}/${this.config.repo}`, analysis
+                    );
+                }
                 console.log(`   ✅ Healer: Analysis complete (confidence: ${analysis.confidence})`);
                 emit("agent.completed", {
                   session_id: sessionId, agent_name: "healer", status: "completed", message: `Analyzed ${results.failed} failures`, timestamp: ts(),

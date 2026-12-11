@@ -9,6 +9,7 @@
 import type { Collection } from "mongodb";
 import getMongoClient from "../mongodb";
 import { TestSession, TestPlanInput, TestRunOutput, SessionStatus } from "./types";
+import type { FailureAnalysis } from "./ai-engine-client";
 
 // ── Extended session fields for agent integration ───────────────────────────
 
@@ -20,6 +21,7 @@ export interface PersistedSession extends TestSession {
   checkpoint_data?: unknown;
   /** Courier result (PR or Issue URL) */
   courier_result?: { type: "pr" | "issue"; url?: string; number?: number };
+  healer_report?: FailureAnalysis & { repository: string; analyzed_at: string };
   /** BSON Date copy of created_at used by the MongoDB TTL index */
   created_at_date?: Date;
 }
@@ -86,6 +88,25 @@ export class SessionManager {
   async getSession(id: string): Promise<PersistedSession | null> {
     const col = await this.getCollection();
     return col.findOne({ id }, { projection: { _id: 0 } });
+  }
+
+  async saveHealerReport(id: string, userId: string, repository: string, analysis: FailureAnalysis): Promise<void> {
+    const col = await this.getCollection();
+    const result = await col.updateOne(
+      { id, userId },
+      { $set: { healer_report: { ...analysis, repository, analyzed_at: new Date().toISOString() } } },
+    );
+    if (result.matchedCount === 0) {
+      throw new Error("Could not find the test run for this Healer report.");
+    }
+  }
+
+  async listHealerReports(userId: string) {
+    const col = await this.getCollection();
+    return col.find<Pick<PersistedSession, "id" | "healer_report">>(
+      { userId, healer_report: { $exists: true } },
+      { projection: { _id: 0, id: 1, healer_report: 1 } },
+    ).sort({ created_at: -1 }).limit(20).toArray();
   }
 
   /**

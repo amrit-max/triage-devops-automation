@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { currentUserId } from "@/lib/github-app";
+import { githubAppMode } from "@/lib/github-app-mode";
+import { sessionManager } from "@/lib/mcp/session-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +60,31 @@ async function fetchPageBlocks(pageId: string, token: string): Promise<{ rca_rep
 }
 
 export async function GET() {
+  if (githubAppMode()) {
+    try {
+      const userId = await currentUserId();
+      if (!userId) return NextResponse.json({ error: "Sign in to view Healer reports." }, { status: 401 });
+
+      const sessions = await sessionManager.listHealerReports(userId);
+      const reports = sessions.flatMap(({ id, healer_report: report }) => report ? [{
+        id,
+        title: "Test failure analysis",
+        repo: report.repository,
+        agent: "Healer",
+        event: "Test failure",
+        status: "Analyzed",
+        time: report.analyzed_at,
+        confidence: report.confidence,
+        rca_report: report.rca_report,
+        proposed_fix: report.proposed_fix,
+      }] : []);
+      return NextResponse.json({ reports });
+    } catch (error) {
+      console.error("[RCA API] Could not load saved Healer reports:", error);
+      return NextResponse.json({ error: "Could not load saved Healer reports." }, { status: 500 });
+    }
+  }
+
   try {
     const token = process.env.NOTION_TOKEN;
     const databaseId = process.env.NOTION_DATABASE_ID;

@@ -304,7 +304,7 @@ function Sidebar({
           <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/50 px-3 pt-2 pb-1">
             Monitor
           </p>
-          {NAV_ITEMS.filter(({ id }) => !githubAppEnabled || (id !== "rca" && id !== "prs")).map((item) => {
+          {NAV_ITEMS.filter(({ id }) => !githubAppEnabled || id !== "prs").map((item) => {
             const active = activeTab === item.id;
             return (
               <button
@@ -1039,7 +1039,7 @@ function AgentsTab({
 
 // ─── Tests Tab ────────────────────────────────────────────────────────────────
 
-function TestsTab({ tests }: { tests: TestResult[] }) {
+function TestsTab({ tests, onViewReport }: { tests: TestResult[]; onViewReport?: () => void }) {
   const passed = tests.filter((t) => t.status === "passed").length;
   const failed = tests.filter((t) => t.status === "failed").length;
   const pending = tests.filter((t) => t.status === "pending").length;
@@ -1065,6 +1065,13 @@ function TestsTab({ tests }: { tests: TestResult[] }) {
           </div>
         ))}
       </div>
+
+      {failed > 0 && onViewReport && (
+        <Button variant="outline" onClick={onViewReport}>
+          <FileSearch className="mr-2 h-4 w-4" />
+          View Healer reports
+        </Button>
+      )}
 
       {/* Test table */}
       <div className="glass rounded-xl border border-border/40 overflow-hidden">
@@ -1142,25 +1149,52 @@ function TestsTab({ tests }: { tests: TestResult[] }) {
 
 // ─── RCA Report Tab ───────────────────────────────────────────────────────────
 
-function RcaTab({ stage }: { stage: PipelineStage }) {
-  const [reports, setReports] = useState<any[]>([]);
+interface RcaReport {
+  id: string;
+  title: string;
+  repo: string;
+  agent: string;
+  event: string;
+  status: string;
+  time: string;
+  confidence: number;
+  rca_report?: string;
+  proposed_fix?: string;
+  target_files?: string[];
+  url?: string;
+  pr_url?: string;
+}
+
+function RcaTab({ running }: { running: boolean }) {
+  const [reports, setReports] = useState<RcaReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    fetch("/api/agent/pipeline/rca")
-      .then((res) => res.json())
-      .then((data) => {
-        setReports(data.reports || []);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error(err);
-        setLoading(false);
-      });
-  }, []);
+    const controller = new AbortController();
+    setError(false);
+    async function loadReports() {
+      try {
+        const res = await fetch("/api/agent/pipeline/rca", { signal: controller.signal });
+        if (!res.ok) throw new Error("Could not load Healer reports.");
+        const data: { reports: RcaReport[] } = await res.json();
+        if (!controller.signal.aborted) setReports(data.reports);
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadReports();
+    return () => controller.abort();
+  }, [running]);
 
   if (loading) {
     return <div className="text-center py-10 text-muted-foreground"><Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" /> Loading RCA Reports...</div>;
+  }
+
+  if (error) {
+    return <p role="alert" className="p-4 text-sm text-destructive">Could not load Healer reports. Reopen this tab to retry.</p>;
   }
 
   if (reports.length === 0) {
@@ -1251,7 +1285,7 @@ function RcaTab({ stage }: { stage: PipelineStage }) {
           )}
 
           {/* Actions */}
-          <div className="p-4 bg-muted/10 flex justify-between items-center border-t border-border/30">
+          {report.url && <div className="p-4 bg-muted/10 flex justify-between items-center border-t border-border/30">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <FileSearch className="w-4 h-4" />
               Notion Database Entry
@@ -1274,7 +1308,7 @@ function RcaTab({ stage }: { stage: PipelineStage }) {
                 View in Notion <ExternalLink className="w-3 h-3" />
               </a>
             </div>
-          </div>
+          </div>}
         </div>
       ))}
     </div>
@@ -1927,13 +1961,13 @@ export default function DashboardPage() {
                   agentTasks={agentTasks}
                 />
               )}
-              {activeTab === "tests" && <TestsTab tests={tests} />}
+              {activeTab === "tests" && <TestsTab tests={tests} onViewReport={connection?.enabled ? () => setActiveTab("rca") : undefined} />}
               {activeTab === "terminal" && (
                 <div className="h-[calc(100vh-8rem)]">
                   <LiveTerminalPanel lines={terminalLines} />
                 </div>
               )}
-              {activeTab === "rca" && <RcaTab stage={stage} />}
+              {activeTab === "rca" && <RcaTab running={running} />}
               {activeTab === "prs" && <PrsTab />}
               {activeTab === "settings" && <SettingsTab />}
             </motion.div>
