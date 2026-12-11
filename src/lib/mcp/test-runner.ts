@@ -473,6 +473,11 @@ export class TestRunner {
             }
         }
 
+        const genericTextbox = /^(?:the\s+)?(?:input|input field|text input|textbox|text field)$/i;
+        if (!bestRef && action === "type" && genericTextbox.test(targetContent.trim())) {
+            const textboxes = lines.filter((line) => /- (?:textbox|searchbox)\b/i.test(line));
+            if (textboxes.length === 1) return textboxes[0].match(/\[ref=(e\d+)\]/)?.[1];
+        }
         return bestRef;
     }
 

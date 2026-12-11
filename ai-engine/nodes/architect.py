@@ -39,6 +39,8 @@ ARCHITECT_SYSTEM_PROMPT = dedent(
     - Write the path as plain text without a hostname, Markdown link, or quotes.
     - For Assert: use EXACT text strings from JSX/HTML content (e.g. "Meet Our Team", not "team")
     - For Click: use the exact button/link label text (e.g. Click "Sign Up")
+    - For Type: use the input's exact visible label (e.g. Type "Sample" into "Task name").
+    - If the input has a label, use it instead of a placeholder, tag name, or generic description such as "input".
     - For user-facing forms, include a submission with sample input and assert the visible result after submission.
     - Reuse the current page for related checks and actions. Navigate again only when the route changes or an explicit reset is required.
     - Prefer one identifying heading and assertions about user-visible behavior. Redundant checks of labels and help text add no coverage for a workflow.
