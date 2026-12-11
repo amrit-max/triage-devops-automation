@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, createSign } from "node:crypto";
+import { createHmac, createPrivateKey, createSign } from "node:crypto";
 import { getServerSession } from "next-auth";
 import { decode, encode } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
@@ -21,7 +21,7 @@ export function githubAppConfig() {
     throw new GitHubAppError("GitHub App configuration is incomplete.", 503);
   }
   const origin = new URL(base).origin;
-  return { appId, slug, clientId, clientSecret, key: key.replace(/\\n/g, "\n"), origin,
+  return { appId, slug, clientId, clientSecret, key, origin,
     callback: new URL("/api/github/callback", origin).href };
 }
 
@@ -117,12 +117,31 @@ export async function connectedRepositories(token: string) {
   return groups.flat().sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function githubAppSigningKey(value: string) {
+  const normalized = value.trim().replace(/^(['"])([\s\S]*)\1$/, "$2").replace(/\\r\\n|\\n/g, "\n").trim();
+  const pem = normalized.match(/^-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----\s*([\w+/=\s]+?)\s*-----END \1-----$/);
+  if (pem) {
+    const [, label, body] = pem;
+    const lines = body.replace(/\s/g, "").match(/.{1,64}/g) || [];
+    try {
+      const key = createPrivateKey(["-----BEGIN " + label + "-----", ...lines, "-----END " + label + "-----"].join("\n"));
+      if (key.asymmetricKeyType === "rsa") return key;
+    } catch {
+      // Report the configuration issue without including key material.
+    }
+  }
+  throw new GitHubAppError(
+    "GITHUB_APP_PRIVATE_KEY must contain the full RSA private key downloaded from GitHub, including the BEGIN and END lines.",
+    503,
+  );
+}
+
 async function installationToken(installationId: number, repositoryId: number) {
   const { appId, key } = githubAppConfig();
   const now = Math.floor(Date.now() / 1000);
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const payload = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: now - 60, exp: now + 540, iss: appId })}`;
-  const signature = createSign("RSA-SHA256").update(payload).sign(key, "base64url");
+  const signature = createSign("RSA-SHA256").update(payload).sign(githubAppSigningKey(key), "base64url");
   const result = await githubRequest<{ token: string }>(
     `/app/installations/${installationId}/access_tokens`,
     `${payload}.${signature}`,
