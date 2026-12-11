@@ -2,8 +2,8 @@
 
 import { useState, Suspense, lazy } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { signIn } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { getSession, signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -217,8 +217,32 @@ function Field({
 
 // ─── Login Form ──────────────────────────────────────────────────────────────
 
+async function signInWithPassword(email: string, password: string, callbackUrl: string) {
+  try {
+    const result = await signIn("credentials", {
+      email: email.trim(),
+      password,
+      callbackUrl,
+      redirect: false,
+    });
+    if (result?.error === "CredentialsSignin") {
+      return "Invalid email or password. Please try again.";
+    }
+    if (!result?.ok || result.error || !result.url) {
+      return "Could not sign in. Please try again.";
+    }
+    if (!(await getSession())?.user) {
+      return "Could not keep you signed in. Allow cookies for this site and try again.";
+    }
+
+    window.location.replace(result.url);
+    return null;
+  } catch {
+    return "Could not sign in. Please try again.";
+  }
+}
+
 function LoginForm({ callbackUrl }: { callbackUrl: string }) {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -234,18 +258,10 @@ function LoginForm({ callbackUrl }: { callbackUrl: string }) {
     }
 
     setLoading(true);
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-    setLoading(false);
-
-    if (result?.error) {
-      setError("Invalid email or password. Please try again.");
-    } else {
-      router.push(callbackUrl);
-      router.refresh();
+    const signInError = await signInWithPassword(email, password, callbackUrl);
+    if (signInError) {
+      setError(signInError);
+      setLoading(false);
     }
   };
 
@@ -309,7 +325,6 @@ function LoginForm({ callbackUrl }: { callbackUrl: string }) {
 // ─── Signup Form ─────────────────────────────────────────────────────────────
 
 function SignupForm({ callbackUrl }: { callbackUrl: string }) {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -348,18 +363,11 @@ function SignupForm({ callbackUrl }: { callbackUrl: string }) {
     }
 
     // Auto-sign-in after successful registration
-    const signInResult = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-    setLoading(false);
-
-    if (signInResult?.error) {
+    const signInError = await signInWithPassword(email, password, callbackUrl);
+    if (signInError) {
       setSuccess("Account created! Please sign in.");
-    } else {
-      router.push(callbackUrl);
-      router.refresh();
+      setError(signInError);
+      setLoading(false);
     }
   };
 
@@ -436,7 +444,7 @@ function SignupForm({ callbackUrl }: { callbackUrl: string }) {
 
 function AuthPageContent() {
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") ?? "/";
+  const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
   const urlError = searchParams.get("error");
 
   const [tab, setTab] = useState<"login" | "signup">("login");
