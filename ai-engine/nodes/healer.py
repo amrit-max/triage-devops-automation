@@ -4,6 +4,8 @@ import json
 import logging
 import math
 import re
+import time
+from collections import Counter
 from textwrap import dedent
 from typing import Any
 
@@ -37,13 +39,17 @@ HEALER_SYSTEM_PROMPT = dedent(
     - confidence_score must be a float from 0.0 to 1.0
     - prefer the most likely root cause
     - identify whether this is most likely a test issue, UI regression, selector mismatch, timing issue, or backend problem
-    - propose the smallest possible code or test change
+    - propose the smallest possible code or test change: change only the line(s) that cause the failure and keep all other behavior
     - For an application bug, identify the actual behavior in the repository that explains the failed step.
     - Cite the exact repository path in source_file and quote one to three consecutive source lines in source_excerpt.
+    - source_excerpt is plain source code copied from the file, never a diff: no leading + or - markers.
     - Preserve the quoted code exactly apart from indentation. Use empty strings when the source does not establish a cause.
     - If an action succeeded but its expected result was absent, check the handler and the resulting UI state before blaming the assertion or selector.
+      Steps marked [passed] really ran in the browser: do not claim the test skipped them.
+      When the repository code explains the missing result, classify it as ui_regression and patch the application code.
     - If the evidence is insufficient, say what is known and use unknown instead of inventing a code fix.
-    - proposed_patch must be a minimal unified diff when you can infer a concrete file-level fix
+    - proposed_patch must be a minimal unified diff when you can infer a concrete file-level fix,
+      with --- a/<path> and +++ b/<path> headers, @@ hunk headers, and only the changed lines plus brief context
     - if you cannot infer a safe patch, set proposed_patch to an empty string
     - fix_branch must be a short, descriptive git branch name for the fix (e.g. fix/dashboard-selectors) if a patch is proposed, or empty otherwise
     - target_files must be a JSON array of the most relevant file paths to inspect or patch
@@ -91,6 +97,16 @@ def _failure_context(failures: list[dict[str, Any]]) -> str:
             ).strip()
         )
     return "\n\n".join(chunks)
+
+
+def _step_history(results: list[Any]) -> str:
+    """List every executed step in order, so the Healer can see which actions succeeded before a failure."""
+    lines = [
+        f"- [{item.get('status', 'unknown')}] {str(item.get('name', 'Unnamed step'))[:200]}"
+        for item in results[:30]
+        if isinstance(item, dict)
+    ]
+    return "\n".join(lines) or "N/A"
 
 
 def _mock_healer(state: SentinelState, failures: list[dict[str, Any]]) -> dict[str, object]:
@@ -172,12 +188,7 @@ def _parse_response(content: str, source_files: dict[str, str]) -> dict[str, obj
         raise ValueError("Source evidence must be text")
     source_file, source_excerpt = source_file.strip(), source_excerpt.strip()
     if source_files and (source_file or source_excerpt or rca_type in {"ui_regression", "backend_error"}):
-        file_lines = [line.strip() for line in source_files.get(source_file, "").splitlines()]
-        evidence_lines = [line.strip() for line in source_excerpt.splitlines()]
-        if not 1 <= len(evidence_lines) <= 3 or not any(
-            file_lines[index:index + len(evidence_lines)] == evidence_lines for index in range(len(file_lines))
-        ):
-            raise ValueError("Quote one to three consecutive lines from the named repository file")
+        source_file, source_excerpt = _resolve_evidence(source_files, source_file, source_excerpt, proposed_patch)
         rca_report = f"{rca_report.strip()}\n\nSource evidence ({source_file})\n{source_excerpt}"
 
     return {
@@ -189,6 +200,62 @@ def _parse_response(content: str, source_files: dict[str, str]) -> dict[str, obj
         "target_files": target_files,
         "confidence_score": confidence_score,
     }
+
+
+def _find_block(file_lines: list[str], block: list[str]) -> int:
+    for index in range(len(file_lines) - len(block) + 1):
+        if file_lines[index:index + len(block)] == block:
+            return index
+    return -1
+
+
+def _resolve_evidence(
+    source_files: dict[str, str], source_file: str, source_excerpt: str, patch: str
+) -> tuple[str, str]:
+    """Return a verified quote of one to three consecutive lines from a provided source file.
+
+    The model sometimes quotes a whole function or keeps diff markers in the excerpt. Such a quote
+    is still checked against the file, then narrowed to the lines the patch changes.
+    """
+    file_name = source_file.removeprefix("a/").removeprefix("b/").lstrip("./")
+    if file_name not in source_files:
+        file_name = next((name for name in source_files if name.endswith("/" + file_name) or file_name.endswith("/" + name)), file_name)
+    content = source_files.get(file_name)
+    if content is None:
+        raise ValueError(f"source_file must be one of the provided repository files: {', '.join(source_files)}")
+    raw_lines = content.splitlines()
+    file_lines = [line.strip() for line in raw_lines]
+    def diff_lines(marker: str) -> Counter[str]:
+        return Counter(
+            line[1:].strip() for line in patch.splitlines()
+            if line.startswith(marker) and not line.startswith(marker * 3) and line[1:].strip()
+        )
+
+    # Lines the patch deletes rather than rewrites in place; fall back to every removed line.
+    removed = set((diff_lines("-") - diff_lines("+")) or diff_lines("-"))
+
+    def pick(start: int, length: int) -> tuple[str, str]:
+        if length > 3:
+            changed = [i for i in range(start, start + length) if file_lines[i] in removed]
+            start = max(start, min(changed[0] - 1, start + length - 3)) if changed else start
+            length = 3
+        return file_name, "\n".join(raw_lines[start:start + length]).strip()
+
+    excerpt_lines = [line.strip() for line in source_excerpt.splitlines() if line.strip()]
+    for candidate in (excerpt_lines, [re.sub(r"^[+\-]\s?", "", line).strip() for line in excerpt_lines]):
+        candidate = [line for line in candidate if line]
+        if candidate and (start := _find_block(file_lines, candidate)) != -1:
+            return pick(start, len(candidate))
+
+    # Fall back to the lines the proposed patch removes, when they exist in the file.
+    for index, line in enumerate(file_lines):
+        if line in removed:
+            return pick(index, 1)
+
+    raise ValueError(
+        f"source_excerpt must quote one to three consecutive lines that appear verbatim in {file_name}, "
+        "without diff markers"
+    )
 
 
 def _load_json_payload(content: str) -> dict[str, Any]:
@@ -249,6 +316,9 @@ def healer_node(state: SentinelState) -> dict[str, object]:
         Repository source excerpts:
         {code_context}
 
+        Executed browser steps, in order:
+        {_step_history(state.get("test_results", []))}
+
         Failed execution summary:
         {_failure_context(failures)}
 
@@ -261,26 +331,49 @@ def healer_node(state: SentinelState) -> dict[str, object]:
         {"role": "user", "content": user_prompt},
     ]
     attempts = 3 if provider == "groq" else 1
+    retry_note: dict[str, str] | None = None
     for attempt in range(1, attempts + 1):
         try:
-            response = llm.invoke(messages)
+            response = llm.invoke(messages + ([retry_note] if retry_note else []))
             content = response.content if isinstance(response.content, str) else ""
             return _parse_response(content, source_files)
         except Exception as err:
             invalid_response = isinstance(err, (ValueError, TypeError, KeyError)) or (
                 getattr(err, "code", None) in {"json_validate_failed", "json_validation_failed"}
             )
-            logger.warning("Healer attempt %d/%d failed for %s (%s)", attempt, attempts, provider, type(err).__name__)
-            if not invalid_response or attempt == attempts:
+            rate_limited = getattr(err, "status_code", None) == 429
+            logger.warning(
+                "Healer attempt %d/%d failed for %s (%s: %s)",
+                attempt, attempts, provider, type(err).__name__, str(err)[:300],
+            )
+            if not (invalid_response or rate_limited) or attempt == attempts:
                 if is_real_only_mode():
                     raise RuntimeError(f"Healer could not produce a usable analysis for {provider}") from err
                 return _unavailable_analysis(failures)
-            messages.append({
+            if rate_limited:
+                time.sleep(_retry_delay(err))
+                continue
+            # Replace, not accumulate, the correction so retries stay within the provider's token budget.
+            retry_note = {
                 "role": "user",
-                "content": "Regenerate the complete JSON object. Use the listed fields and types. "
-                           "For an application bug, quote exact lines from the named source file. "
-                           "If the evidence is inconclusive, say what the browser observed.",
-            })
+                "content": f"Your previous answer was rejected: {str(err)[:300]}. "
+                           "Regenerate the complete JSON object with the listed fields and types. "
+                           "source_excerpt must be one to three consecutive lines copied verbatim from source_file, "
+                           "without diff markers. If the evidence is inconclusive, say what the browser observed.",
+            }
+
+
+def _retry_delay(err: Exception) -> float:
+    """Seconds to wait before retrying a rate-limited request, bounded to keep the request responsive."""
+    headers = getattr(getattr(err, "response", None), "headers", None) or {}
+    try:
+        delay = float(headers.get("retry-after", 0))
+    except (TypeError, ValueError):
+        delay = 0.0
+    if not delay:
+        match = re.search(r"try again in ([\d.]+)s", str(err))
+        delay = float(match.group(1)) if match else 5.0
+    return min(max(delay, 1.0), 20.0)
 
 
 def _unavailable_analysis(failures: list[dict[str, Any]]) -> dict[str, object]:

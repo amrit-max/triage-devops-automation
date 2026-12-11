@@ -127,10 +127,14 @@ def analyze_failure(request: AnalyzeFailureRequest):
         }
 
         result = healer_node(state)
+        proposed_fix = str(result.get("proposed_fix", "")).strip()
+        patch = str(result.get("proposed_patch", "")).strip()
+        if proposed_fix and patch:
+            proposed_fix = f"{proposed_fix}\n\nCode change:\n{patch}"
 
         return AnalyzeFailureResponse(
             rca_report=str(result.get("rca_report", "Failed to generate RCA")),
-            proposed_fix=str(result.get("proposed_fix", "")),
+            proposed_fix=proposed_fix,
             confidence=float(result.get("confidence_score", 0.5)),
         )
     except Exception as e:
